@@ -5,7 +5,6 @@ on:
     branches: ["main"]
   workflow_dispatch:
 
-# Mengatur permissions untuk token GITHUB_TOKEN
 permissions:
   contents: read
   pages: write
@@ -25,17 +24,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: "npm"
-
-      - name: Install dependencies
-        run: npm install
-
-      - name: Build project
-        run: npm run build
+      - name: Collect site files
+        run: |
+          mkdir _site
+          cp index.html _site/
+          cp -r assets _site/
 
       - name: Setup Pages
         uses: actions/configure-pages@v4
@@ -43,7 +36,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: "./dist"
+          path: "./_site"
 
       - name: Deploy to GitHub Pages
         id: deployment
