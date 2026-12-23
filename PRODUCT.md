@@ -27,7 +27,7 @@ A website developer who builds and runs client sites end to end: Next.js 16 + Ta
 - Real projects: Sekolah Digital Bisnis Indonesia (sekolahdigitalbisnis.com), Kalih Signature (kalihcoffee.com), Nawwaf & Friends (nawwafresto.com), Arasi Nusantara (arasinusa.co.id), Empat Saudara Farma (empatsaudarafarma.com), NathanMerch (nathanmerch.id). Screenshots in assets/work/.
 - Do not claim React Native or offline-first PWAs as headline skills; the user positions himself as a website developer.
 - Must be original. The previous site was a copy of david-hckh.com; nothing from it (code, assets, layout) may be reused.
-- Language: English by default, with an Indonesian toggle.
+- Language: English only.
 - Open: project list, photos, copy, final palette.
 
 ## Brand Commitments

@@ -15,7 +15,7 @@ export function createMap({surface, shore, solid, SEA, shops, me, clamp}){
   }
   const mini = document.getElementById("map"), mg = mini.getContext("2d"), dlg = document.getElementById("atlas"), big = document.getElementById("atlasMap"), bg = big.getContext("2d");
   let way = null, path = null, pathT = 0, miniT = 0, open = false, zoom = 1, cx = 130, cz = 15, seen = {};
-  const id = () => document.documentElement.lang === "id", spot = () => me.inside ? [me.inside.door.x, me.inside.door.z] : [me.x, me.z];
+  const spot = () => me.inside ? [me.inside.door.x, me.inside.door.z] : [me.x, me.z];
   const dot = (g, a, b, r, c, k = 3) => { g.beginPath(); g.arc(a, b, r, 0, 7); g.fillStyle = c; g.fill(); g.lineWidth = k; g.strokeStyle = INK; g.stroke(); };
   const arrow = (g, a, b, turn, r) => { g.save(); g.translate(a, b); g.rotate(turn); g.beginPath(); g.moveTo(0, -r*1.35); g.lineTo(r, r); g.lineTo(0, r*.45); g.lineTo(-r, r); g.closePath(); g.lineJoin = "round"; g.lineWidth = r*.7; g.strokeStyle = "#fff"; g.stroke(); g.fillStyle = "#e2452f"; g.fill(); g.restore(); };
   const flag = (g, a, b, r) => { g.beginPath(); g.moveTo(a, b); g.lineTo(a - r*.8, b - r*1.3); g.arc(a, b - r*1.7, r*.9, 2.7, 6.72); g.closePath(); g.fillStyle = "#e8336d"; g.fill(); g.lineWidth = r*.28; g.strokeStyle = INK; g.stroke(); };
@@ -36,7 +36,7 @@ export function createMap({surface, shore, solid, SEA, shops, me, clamp}){
     seen.fish.forEach(f => { if(f.visible) dot(bg, ...onBig(f.userData.x, f.userData.z), 4.5*dpr, "#f29a3a", 1.5*dpr); }); seen.rides.forEach(v => { if(v !== me.ride) dot(bg, ...onBig(v.x, v.z), 5.5*dpr, "#fff", 1.8*dpr); });
     const px = 13*dpr; bg.font = `900 ${px}px "Zen Maru", sans-serif`; bg.textAlign = "center"; bg.textBaseline = "middle"; bg.lineJoin = "round"; const used = [];
     const label = (t, x, z, up) => { let [a, b] = onBig(x, z); b += up*dpr; const q = bg.measureText(t).width/2 + 4*dpr, clash = () => used.some(u => Math.abs(u[0] - a) < u[2] + q && Math.abs(u[1] - b) < px*1.25); for(let n = 0; n < 5 && clash(); n++) b += Math.sign(up)*px*1.3; if(clash()) return; used.push([a, b, q]); bg.lineWidth = 4.5*dpr; bg.strokeStyle = INK; bg.strokeText(t, a, b); bg.fillStyle = "#fff"; bg.fillText(t, a, b); };
-    PLACES.forEach(([x, z, en, idn]) => label(id() ? idn : en, x, z, 12)); k/dpr < 3 ? label(id() ? "Karya saya" : "My projects", 60, -7, -15) : shops.forEach((p, i) => label(p.name, p.x, -7, k/dpr > 6 ? -13 : [-13, -30][i % 2]));
+    PLACES.forEach(([x, z, name]) => label(name, x, z, 12)); k/dpr < 3 ? label("My projects", 60, -7, -15) : shops.forEach((p, i) => label(p.name, p.x, -7, k/dpr > 6 ? -13 : [-13, -30][i % 2]));
     dot(bg, ...onBig(seen.job.to.x, seen.job.to.z), 9*dpr, "#ffc928", 3*dpr); if(way) flag(bg, ...onBig(...way), 10*dpr); const [ax, az] = onBig(...spot()); arrow(bg, ax, az, Math.PI/2 - me.face, 10*dpr);
   }
   const fit = () => { const d = Math.min(devicePixelRatio, 2); big.width = big.clientWidth*d; big.height = big.clientHeight*d; };

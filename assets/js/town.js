@@ -182,7 +182,7 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
 
   /* light */
   const sun = new THREE.DirectionalLight(0xffffff, 2); sun.castShadow = true;
-  sun.shadow.mapSize.setScalar(innerWidth > 860 ? 4096 : 2048); sun.shadow.bias = -.0012; sun.shadow.normalBias = .03;
+  const shadowSize = Math.min(innerWidth, innerHeight) > 600 ? 4096 : 2048; sun.shadow.mapSize.setScalar(shadowSize); sun.shadow.bias = -.0012; sun.shadow.normalBias = .03;
   Object.assign(sun.shadow.camera, {left:-26, right:26, top:20, bottom:-16, near:1, far:110});
   const amb = new THREE.AmbientLight(0xffffff, 1);
   scene.add(sun, sun.target, amb);
@@ -723,35 +723,35 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
   const folk = [];
   // standing about: looks, x, z, height of the ground, which way they face, what they say
   [
-    [{hair:0x2b2440, top:0xffffff, legs:C.navy, long:true, skirt:true, bag:0x7c1f2c}, 27.4, .1, 0, -.4, ["That clock has said three o'clock all day.", "Jam itu dari tadi jam tiga terus."]],
-    [{hair:0x7a4a2c, top:0x2f7f67, apron:0xfff0cf}, 42.6, .2, 0, -.3, ["You again! Mind the table legs.", "Kamu lagi! Awas kaki mejanya."]],
-    [{hair:0x2b2440, top:0xe2452f, legs:0x4a5270, hat:C.red}, 54.6, .3, 0, .4, ["Small cat, big road. Look both ways.", "Kucing kecil, jalannya gede. Tengok kanan kiri."]],
-    [{hair:0x3a2a3a, top:0x4c669c, legs:0x4c669c, hat:C.yellow}, 71.5, .2, 0, .2, ["Something tasty is floating over those crates.", "Ada yang enak melayang di atas kotak itu."]],
-    [{hair:0x584060, top:0xffffff, legs:0x8a93b0, long:true}, 87.6, .1, 0, -.2, ["No medicine for cats. Pats are free, though.", "Nggak ada obat kucing. Kalau elus sih gratis."]],
-    [{hair:0xd8577a, top:0x35b3a8, legs:0x4a5270}, 104.6, .2, 0, -.3, ["That shirt on the roof fits nobody.", "Kaos di atap itu nggak muat di siapa-siapa."]],
-    [{hair:0x8d93a8, top:0x7d5f9c, legs:0x4a5270, hat:0x5c6480}, 120.6, -5.6, 1, .3, ["Swim off the shore some day. Nobody stops you.", "Coba berenang ke laut. Nggak ada yang ngelarang."]],
-    [{hair:0x3a2a3a, top:0xfff0cf, legs:0xc7573f, long:true, skirt:true}, 129.4, -5.9, 1, -.3, ["There's a red gate on the hill, far west.", "Ada gerbang merah di bukit, jauh di barat."]],
-    [{hair:0xc9824a, top:0x2d6fe0, legs:0xffe0b0, hat:0xffe2ae}, 60.4, 116.6, null, .5, ["The water is lovely. Jump in!", "Airnya enak banget. Nyebur aja!"]],
-    [{hair:0x8d93a8, top:C.navy, legs:0x4a5270, hat:0xffffff}, 248.6, -67.4, null, .2, ["You walked all this way? Good cat.", "Jalan sejauh ini? Kucing pinter."]]
+    [{hair:0x2b2440, top:0xffffff, legs:C.navy, long:true, skirt:true, bag:0x7c1f2c}, 27.4, .1, 0, -.4, "That clock has said three o'clock all day."],
+    [{hair:0x7a4a2c, top:0x2f7f67, apron:0xfff0cf}, 42.6, .2, 0, -.3, "You again! Mind the table legs."],
+    [{hair:0x2b2440, top:0xe2452f, legs:0x4a5270, hat:C.red}, 54.6, .3, 0, .4, "Small cat, big road. Look both ways."],
+    [{hair:0x3a2a3a, top:0x4c669c, legs:0x4c669c, hat:C.yellow}, 71.5, .2, 0, .2, "Something tasty is floating over those crates."],
+    [{hair:0x584060, top:0xffffff, legs:0x8a93b0, long:true}, 87.6, .1, 0, -.2, "No medicine for cats. Pats are free, though."],
+    [{hair:0xd8577a, top:0x35b3a8, legs:0x4a5270}, 104.6, .2, 0, -.3, "That shirt on the roof fits nobody."],
+    [{hair:0x8d93a8, top:0x7d5f9c, legs:0x4a5270, hat:0x5c6480}, 120.6, -5.6, 1, .3, "Swim off the shore some day. Nobody stops you."],
+    [{hair:0x3a2a3a, top:0xfff0cf, legs:0xc7573f, long:true, skirt:true}, 129.4, -5.9, 1, -.3, "There's a red gate on the hill, far west."],
+    [{hair:0xc9824a, top:0x2d6fe0, legs:0xffe0b0, hat:0xffe2ae}, 60.4, 116.6, null, .5, "The water is lovely. Jump in!"],
+    [{hair:0x8d93a8, top:C.navy, legs:0x4a5270, hat:0xffffff}, 248.6, -67.4, null, .2, "You walked all this way? Good cat."]
   ].forEach(([look, x, z, y, ry, say], n) => { const p = makePerson(look); if(y === null) y = surface(x, z); p.g.position.set(x, y, z); const post = [x, z, .5, .5, y + 4]; solid.push(post); folk.push({...p, solid:post, x, y, z, ry, say, tall:2.7, kind:"stand", o:n*1.3}); });
   await breathe();
   // walking: back and forth between two points
   [
-    [{hair:0x2b2440, top:0xffc928, legs:C.navy, bag:C.red}, 8, 60, 1.15, 1.7, ["School's out! Race you to the station.", "Udah pulang sekolah! Balapan ke stasiun yuk."]],
-    [{hair:0x6b3a22, top:0xf58ab0, legs:0xffffff, long:true, skirt:true}, 100, 58, 1.0, 1.5, ["I keep forgetting what I came to buy.", "Aku lupa terus mau beli apa."]]
+    [{hair:0x2b2440, top:0xffc928, legs:C.navy, bag:C.red}, 8, 60, 1.15, 1.7, "School's out! Race you to the station."],
+    [{hair:0x6b3a22, top:0xf58ab0, legs:0xffffff, long:true, skirt:true}, 100, 58, 1.0, 1.5, "I keep forgetting what I came to buy."]
   ].forEach(([look, a, b, z, v, say], n) => folk.push({...makePerson(look), x:a, y:0, z, a, b, dir:Math.sign(b - a), v, say, tall:2.7, kind:"walk", o:n}));
   // a cyclist
   { const p = makePerson({hair:0x3a2a3a, top:0x35b3a8, legs:0x4a5270, hat:0xffffff}), b = new Batch();
     [-.62, .62].forEach(o => b.add(new THREE.TorusGeometry(.4, .05, 8, 22), C.dark, M(0, .44, o, 0, Math.PI/2, 0))); box(b, 0, .72, 0, .08, .08, 1, C.red); box(b, 0, .5, -.2, .08, .5, .08, C.red); box(b, 0, .5, .5, .08, .85, .08, C.red); box(b, 0, 1.3, .46, .62, .06, .08, C.dark); box(b, 0, .98, .8, .46, .34, .36, C.wood);
-    const bike = new THREE.Group(); bike.add(b.build(toon, ink)); p.g.add(bike); bike.position.y = -.42; p.g.position.y = .42; folk.push({...p, x:-50, y:.42, z:4.9, a:-50, b:148, dir:1, v:5.2, say:["Ding ding! Coming through.", "Kring kring! Numpang lewat."], tall:2.9, kind:"bike", o:0}); }
+    const bike = new THREE.Group(); bike.add(b.build(toon, ink)); p.g.add(bike); bike.position.y = -.42; p.g.position.y = .42; folk.push({...p, x:-50, y:.42, z:4.9, a:-50, b:148, dir:1, v:5.2, say:"Ding ding! Coming through.", tall:2.9, kind:"bike", o:0}); }
   await breathe();
   // other cats: asleep, or on their own rounds
   [
-    [{or:0x3b3d55, st:0x2a2c42, wh:0x565a78, collar:C.yellow}, "sleep", -28.8, -3.4, .05, ["Zzz...", "Zzz..."]],
-    [{or:0xfaf6f0, st:0xf29a3a, wh:0xffffff, collar:0x2d6fe0}, "sleep", 62.2, -.3, .1, ["Mrrp? Five more minutes.", "Mrrp? Lima menit lagi."]],
-    [{or:0x9aa3b8, st:0x737b98, wh:0xffffff, collar:0xf58ab0}, "sleep", 124.8, -6.9, 1, ["This is my platform.", "Ini peron aku."]],
-    [{or:0xffe0b0, st:0xe0b070, wh:0xffffff, collar:0x2f7f67}, "prowl", 66, 90, 2.3, ["Nyaa. The pier. Trust me.", "Nyaa. Dermaga. Percaya deh."]],
-    [{or:0x3b3d55, st:0xfaf6f0, wh:0xfaf6f0, collar:C.red}, "prowl", -14, 14, -6.6, ["Nyaa! My garden.", "Nyaa! Ini kebunku."]]
+    [{or:0x3b3d55, st:0x2a2c42, wh:0x565a78, collar:C.yellow}, "sleep", -28.8, -3.4, .05, "Zzz..."],
+    [{or:0xfaf6f0, st:0xf29a3a, wh:0xffffff, collar:0x2d6fe0}, "sleep", 62.2, -.3, .1, "Mrrp? Five more minutes."],
+    [{or:0x9aa3b8, st:0x737b98, wh:0xffffff, collar:0xf58ab0}, "sleep", 124.8, -6.9, 1, "This is my platform."],
+    [{or:0xffe0b0, st:0xe0b070, wh:0xffffff, collar:0x2f7f67}, "prowl", 66, 90, 2.3, "Nyaa. The pier. Trust me."],
+    [{or:0x3b3d55, st:0xfaf6f0, wh:0xfaf6f0, collar:C.red}, "prowl", -14, 14, -6.6, "Nyaa! My garden."]
   ].forEach(([look, kind, a, b, c, say], n) => {
     const k = makeCat(look), me2 = kind === "sleep" ? {x:a, z:b, y:c} : {x:a, z:c, y:c < -1 ? .05 : 0, a, b, dir:1, v:1.9};
     k.cat.scale.setScalar(.92); folk.push({...me2, g:k.cat, k, kind, say, tall:1.7, o:n*2.1, ry:n*1.9});
@@ -783,7 +783,7 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
       else if(f.kind === "bike") f.limbs.forEach((l, n) => l.rotation.x = -.7 + Math.sin(f.step + n*Math.PI)*.45);
       else { f.limbs.forEach((l, n) => l.rotation.x = Math.sin(f.step + n*Math.PI)*.55*w); f.g.position.y = f.y + (w > .1 ? Math.abs(Math.sin(f.step))*.05 : 0); f.g.scale.y = 1 + Math.sin(t*1.9 + f.o)*.008 + (close ? Math.max(0, Math.sin(t*3))*.012 : 0); }
     }
-    if(who !== talker){ talker = who; if(who){ talk.textContent = who.say[document.documentElement.lang === "id" ? 1 : 0]; if(who.k && who.kind !== "sleep") onSound("meow"); } }
+    if(who !== talker){ talker = who; if(who){ talk.textContent = who.say; if(who.k && who.kind !== "sleep") onSound("meow"); } }
     if(who){ v3.set(who.x, who.y + who.tall, who.z).project(camera); const half = talk.offsetWidth/2 + 8; talk.classList.toggle("on", v3.z < 1); talk.style.transform = `translate(${Math.round(clamp((v3.x + 1)/2*W, half, W - half))}px,${Math.round(clamp((1 - v3.y)/2*H, 130, H - 90))}px) translate(-50%,-100%)`; }
     else talk.classList.remove("on");
   }
@@ -813,10 +813,27 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
 
   /* ---------- where the camera stands at each stop ---------- */
   // pos, look, time of day (0 noon to 3 night), where the cat waits
+  let playing = false;
   let stops = [], narrow = false, W = 1, H = 1;
+  /* Phones that cannot keep up in play mode get a lighter picture, one step at a time: sharpness, then shadow detail. From
+     the first step shadows are redrawn every other frame. If no step helps, something else sets the pace, so it all goes back. */
+  const ECO = [[1, 1], [.8, 1], [.65, .5], [.5, .5]], eco = {on:matchMedia("(pointer:coarse)").matches, level:0, t:-2, n:0, sum:0, bad:0, first:0};
+  function setEco(level){
+    eco.level = level; eco.t = -1; eco.n = eco.sum = eco.bad = 0; const l = playing ? level : 0, size = shadowSize*ECO[l][1];
+    if(sun.shadow.mapSize.x !== size){ sun.shadow.mapSize.setScalar(size); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+    renderer.shadowMap.autoUpdate = !l; renderer.shadowMap.needsUpdate = true; renderer.setPixelRatio(ratio()); renderer.setSize(W, H, false);
+  }
+  const ratio = () => Math.min(devicePixelRatio, Math.min(W, H) < 600 ? 1.75 : 2)*ECO[playing ? eco.level : 0][0];
+  function pace(ms){
+    if((eco.t += ms/1000) < 0) return; eco.n++; eco.sum += Math.min(ms, 200); if(eco.t < 1.5) return;
+    const avg = eco.sum/eco.n; eco.t = eco.n = eco.sum = 0;
+    if(avg < 21){ eco.bad = 0; return; } if(++eco.bad < 2) return; // under 48 frames a second, twice in a row
+    if(!eco.level) eco.first = avg;
+    if(eco.level < ECO.length - 1) setEco(eco.level + 1); else { eco.on = false; if(avg > eco.first*.93) setEco(0); }
+  }
   function frame(){
     W = innerWidth; H = innerHeight; const a = W/H; narrow = a < .95;
-    renderer.setPixelRatio(Math.min(devicePixelRatio, narrow ? 1.75 : 2)); renderer.setSize(W, H, false);
+    renderer.setPixelRatio(ratio()); renderer.setSize(W, H, false); renderer.shadowMap.needsUpdate = true;
     camera.aspect = a; if(playing) camera.fov = narrow ? 68 : 54; camera.updateProjectionMatrix();
     const S = (p, l, t, c, z = 3.4) => ({p:new THREE.Vector3(...p), l:new THREE.Vector3(...l), t, c, z});
     if(narrow){
@@ -832,11 +849,10 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
     }
     // name: laid out like the heading it stands in for
     const vh = 2*150*Math.tan(THREE.MathUtils.degToRad(17.5)), vw = vh*a, pad = clamp(.04*W, 18, 64)/W*vw;
-    const w = Math.min(narrow ? vw - pad*1.3 : vw*.62, vh*(narrow ? .4 : .56)*name.userData.ar), h = w/name.userData.ar;
+    const w = Math.min(narrow ? vw - pad*1.3 : vw*.62, vh*(narrow ? .4 : H < 500 ? .42 : .56)*name.userData.ar), h = w/name.userData.ar;
     name.scale.set(h, h, 1);
-    name.userData.home = [-vw/2 + pad*.8 + w/2, vh/2 - vh*(narrow ? .1 : .1) - h/2, vh];
+    name.userData.home = [-vw/2 + pad*.8 + w/2, vh/2 - vh*Math.max(.1, H < 500 ? 72/H : 0) - h/2, vh];
   }
-  let playing = false;
   addEventListener("resize", frame); frame();
 
   /* ---------- pointer ---------- */
@@ -922,7 +938,7 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
   const home = document.getElementById("home"); home.addEventListener("click", () => { rides?.leave(true); leaveRoom(); Object.assign(me, HOME); home.hidden = true; document.getElementById("playClose").focus(); });
   function play(on){
     if(on && !built) openWorld();
-    playing = on; farHills.visible = parked.visible = !on; home.hidden = true; playT = 6;
+    playing = on; setEco(eco.level); eco.t = -2; farHills.visible = parked.visible = !on; home.hidden = true; playT = 6;
     sea.position.set(60, SEA, -181); sea.scale.y = on ? 3 : 1;
     const sc = sun.shadow.camera, e = on ? 42 : 26; sc.left = -e; sc.right = e; sc.top = on ? 42 : 20; sc.bottom = on ? -42 : -16; sc.far = on ? 160 : 110; sc.updateProjectionMatrix(); canvas.style.cursor = ""; fish.forEach(f => f.visible = on); across.visible = ring.visible = on; clouds.forEach(c => c.m.visible = !on); site.hidden = true; near = -1; ptr.down = false; for(const k in keys) keys[k] = false;
     camera.fov = on ? (narrow ? 68 : 54) : 35; camera.updateProjectionMatrix();
@@ -932,7 +948,7 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
 
   /* ---------- the loop ---------- */
   const P = new THREE.Vector3(), L = new THREE.Vector3(), A = new THREE.Color(), B = new THREE.Color(), v3 = new THREE.Vector3();
-  let raf = 0, jobT = 0, playT = 0, trainDue = false, tod = 0, catGoal = 0, snap = true, last = performance.now(), clock = 0;
+  let tock = false, raf = 0, jobT = 0, playT = 0, trainDue = false, tod = 0, catGoal = 0, snap = true, last = performance.now(), clock = 0;
   const mixRaw = (out, k, i, f) => { A.setHex(DAY[i][k], THREE.LinearSRGBColorSpace); B.setHex(DAY[i + 1][k], THREE.LinearSRGBColorSpace); out.copy(A).lerp(B, f); };
   const mixLit = (out, k, i, f) => { A.setHex(DAY[i][k]); B.setHex(DAY[i + 1][k]); out.copy(A).lerp(B, f); };
 
@@ -957,6 +973,7 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
   function tick(now){
     raf = requestAnimationFrame(tick);
     if(document.hidden) { last = now; return; }
+    if(playing && eco.on && !rides.map.open) pace(now - last); if(eco.level && playing) renderer.shadowMap.needsUpdate = !(tock = !tock);
     const dt = clamp((now - last)/1000, 0, .05); last = now; clock += dt; const t = reduce ? 8.6 : clock;
 
     /* scroll position to camera, hour and cat */
@@ -1095,5 +1112,5 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
     for(let n = 0; n < parts.length;){ const t0 = performance.now(); do parts[n++].visible = true, renderer.render(scene, camera); while(n < parts.length && performance.now() - t0 < 7); await breathe(); } }
   // the page decides when to draw: the loading train needs the graphics card to itself
   const run = on => { cancelAnimationFrame(raf); if(on){ last = performance.now(); raf = requestAnimationFrame(tick); } };
-  return {run, play, cat:me, surface, solid, get rides(){ return rides; }};
+  return {run, play, eco, cat:me, surface, solid, get rides(){ return rides; }};
 }

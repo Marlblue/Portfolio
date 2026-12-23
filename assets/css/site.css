@@ -71,8 +71,6 @@ main a,main button{pointer-events:auto}
 .chip a:hover,.chip button:hover{background:var(--sun)}
 .chip :focus-visible{outline-offset:-5px;outline-color:var(--sky);box-shadow:none}
 .nav-right{display:flex;gap:.6rem;margin-left:auto}
-.lang button{padding:0 .7rem}
-.lang button[aria-pressed=true]{background:var(--ink);color:#fff}
 
 /* buttons */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:.6rem;min-height:52px;padding:.6rem 1.35rem;border:var(--line);border-radius:12px;background:var(--paper);font-weight:900;font-size:1.05rem;line-height:1.2;text-decoration:none;transition:background .25s,color .25s,transform .4s var(--ease)}
@@ -182,7 +180,31 @@ footer a:hover{background:var(--sun);color:var(--ink)}
   .ready .card{right:var(--pad);bottom:clamp(1.5rem,7svh,4rem)}
   .chip .sound,.chip .play-open,.nav-right .chip>a{padding:0 .72rem}
   .nav-right{gap:.45rem}
-  .lang button{padding:0 .55rem}
   .contact .btn{overflow-wrap:anywhere}
+  .toast{top:19.3rem;font-size:clamp(1.15rem,5.6vw,2rem)}
+  .atlas-title{font-size:clamp(1rem,4.9vw,1.6rem)}
+}
+/* a phone held sideways: wide but very short */
+@media (orientation:landscape) and (max-height:500px){
+  .hero{min-height:0;padding-bottom:1.1rem}
+  .name{font-size:21vh;padding-top:4.6rem}
+  .role{font-size:1.35rem}
+  .hero .actions{margin-top:.6rem}
+  .statement{font-size:1.9rem}
+  .card{max-width:min(34rem,42vw)}
+  .card h3{font-size:1.45rem}
+  .card p{font-size:1rem;margin:.4rem 0 .7rem}
+  .ready .card{bottom:1rem;right:auto}
+  .contact{padding-top:5rem}
+  .contact h2{font-size:3.2rem}
+  .contact .actions{margin-top:1.4rem}
+  .playing .hud{flex-wrap:nowrap}
+  .job{order:0}
+  .map{width:154px;height:104px;top:4.9rem;bottom:auto}
+  .site{top:4.9rem}
+  .toast{top:8.6rem;font-size:1.3rem}
+  .jump{bottom:1.5rem}
+  .ride,.ride[data-on=true]{bottom:8.2rem}
+  .tip{max-width:min(560px,calc(100vw - 2*var(--pad) - 220px))}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

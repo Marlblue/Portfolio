@@ -35,15 +35,14 @@ document.documentElement.classList.add("loading");setTimeout(()=>document.docume
 
 <header class="nav" id="nav">
   <div class="chip links"><nav aria-label="Primary" style="height:100%"><ul>
-      <li><a href="#about" data-i18n="nav.about">About</a></li>
-      <li><a href="#work" data-i18n="nav.work">Work</a></li>
-      <li><a href="#contact" data-i18n="nav.contact">Contact</a></li>
+      <li><a href="#about">About</a></li>
+      <li><a href="#work">Work</a></li>
+      <li><a href="#contact">Contact</a></li>
     </ul></nav>
   </div>
   <div class="nav-right">
-    <div class="chip lang" role="group" aria-label="Language"><button type="button" data-lang="en" aria-pressed="true">EN</button><button type="button" data-lang="id" aria-pressed="false">ID</button></div>
     <div class="chip"><button class="sound" type="button" aria-pressed="false" aria-label="Sound"><svg width="22" height="20" viewBox="0 0 26 24" aria-hidden="true"><path d="M3 9v6h4l6 5V4L7 9Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path class="waves" d="M17 8.5a5 5 0 0 1 0 7M20 5.500a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"/><path class="mute" d="m17 9 6 6m0-6-6 6" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"/></svg></button></div>
-    <div class="chip"><button class="play-open" type="button" id="playOpen" aria-label="Play as the cat"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor"><ellipse cx="5" cy="11" rx="2.2" ry="2.9"/><ellipse cx="9.6" cy="6.4" rx="2.2" ry="3"/><ellipse cx="14.4" cy="6.4" rx="2.2" ry="3"/><ellipse cx="19" cy="11" rx="2.2" ry="2.9"/><path d="M12 11.5c3 0 5.5 3.200 5.500 5.700 0 2-1.500 2.800-3 2.800-1 0-1.600-.4-2.500-.4s-1.500.4-2.500.4c-1.500 0-3-.8-3-2.800 0-2.500 2.500-5.700 5.500-5.700Z"/></g></svg><span data-i18n="nav.play">Play as the cat</span></button></div>
+    <div class="chip"><button class="play-open" type="button" id="playOpen" aria-label="Play as the cat"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor"><ellipse cx="5" cy="11" rx="2.2" ry="2.9"/><ellipse cx="9.6" cy="6.4" rx="2.2" ry="3"/><ellipse cx="14.4" cy="6.4" rx="2.2" ry="3"/><ellipse cx="19" cy="11" rx="2.2" ry="2.9"/><path d="M12 11.5c3 0 5.5 3.200 5.500 5.700 0 2-1.500 2.800-3 2.800-1 0-1.600-.4-2.500-.4s-1.500.4-2.500.4c-1.500 0-3-.8-3-2.800 0-2.500 2.500-5.700 5.500-5.700Z"/></g></svg><span>Play as the cat</span></button></div>
     <div class="chip"><a href="mailto:hilmyhafizh938@gmail.com" aria-label="Email Hilmy"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zM3.5 6.5 12 13l8.5-6.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></svg></a></div>
   </div>
 </header>
@@ -51,34 +50,34 @@ document.documentElement.classList.add("loading");setTimeout(()=>document.docume
 <main id="main">
   <section class="hero" id="top" data-stop="hero" aria-label="Intro">
     <h1 class="name sub big"><span>Hilmy</span><span>Hafizh</span></h1>
-    <p class="role sub" data-i18n="hero.role">Website developer</p>
-    <div class="actions"><a class="btn go" href="#work" data-i18n="hero.see">See the work</a></div>
+    <p class="role sub">Website developer</p>
+    <div class="actions"><a class="btn go" href="#work">See the work</a></div>
   </section>
 
   <section class="about" id="about" data-stop="sea" aria-label="About">
-    <h2 class="statement sub big" data-i18n="about.statement">I design and build websites, and I sweat the small <em>details</em> most people skip.</h2>
-    <p class="more sub" data-i18n="about.p1">I handle the whole job, from the first layout to the live domain, and I stay around after launch.</p>
+    <h2 class="statement sub big">I design and build websites, and I sweat the small <em>details</em> most people skip.</h2>
+    <p class="more sub">I handle the whole job, from the first layout to the live domain, and I stay around after launch.</p>
   </section>
 
   <section id="work" aria-label="Work">
     <ul class="projects">
-      <li class="project" data-stop="shop0"><article class="card"><h3 class="sub big">Sekolah Digital Bisnis Indonesia</h3><p class="sub" data-i18n="p0">Company site and course store, plus bootcamp tickets with QR check-in and certificates.</p><a class="btn go" href="https://sekolahdigitalbisnis.com" target="_blank" rel="noopener">sekolahdigitalbisnis.com<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></a></article></li>
-      <li class="project" data-stop="shop1"><article class="card"><h3 class="sub big">Kalih Signature</h3><p class="sub" data-i18n="p1">Cafe and coworking space in Tegal, with table reservations.</p><a class="btn go" href="https://kalihcoffee.com" target="_blank" rel="noopener">kalihcoffee.com<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></a></article></li>
-      <li class="project" data-stop="shop2"><article class="card"><h3 class="sub big">Nawwaf &amp; Friends</h3><p class="sub" data-i18n="p2">Arabian restaurant in Bogor. Customers order delivery through WhatsApp.</p><a class="btn go" href="https://nawwafresto.com" target="_blank" rel="noopener">nawwafresto.com<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></a></article></li>
-      <li class="project" data-stop="shop3"><article class="card"><h3 class="sub big">Arasi Nusantara</h3><p class="sub" data-i18n="p3">Company profile for a machining and fabrication firm in Cikarang. Rebuilt from static HTML.</p><a class="btn go" href="https://arasinusa.co.id" target="_blank" rel="noopener">arasinusa.co.id<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></a></article></li>
-      <li class="project" data-stop="shop4"><article class="card"><h3 class="sub big">Empat Saudara Farma</h3><p class="sub" data-i18n="p4">Online pharmacy with a catalog, cart, checkout and an admin panel for products.</p><a class="btn go" href="https://empatsaudarafarma.com" target="_blank" rel="noopener">empatsaudarafarma.com<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></a></article></li>
-      <li class="project" data-stop="shop5"><article class="card"><h3 class="sub big">NathanMerch</h3><p class="sub" data-i18n="p5">Custom merch catalog for a Jakarta company. Orders go through WhatsApp.</p><a class="btn go" href="https://nathanmerch.id" target="_blank" rel="noopener">nathanmerch.id<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></a></article></li>
+      <li class="project" data-stop="shop0"><article class="card"><h3 class="sub big">Sekolah Digital Bisnis Indonesia</h3><p class="sub">Company site and course store, plus bootcamp tickets with QR check-in and certificates.</p><a class="btn go" href="https://sekolahdigitalbisnis.com" target="_blank" rel="noopener">sekolahdigitalbisnis.com<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></a></article></li>
+      <li class="project" data-stop="shop1"><article class="card"><h3 class="sub big">Kalih Signature</h3><p class="sub">Cafe and coworking space in Tegal, with table reservations.</p><a class="btn go" href="https://kalihcoffee.com" target="_blank" rel="noopener">kalihcoffee.com<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></a></article></li>
+      <li class="project" data-stop="shop2"><article class="card"><h3 class="sub big">Nawwaf &amp; Friends</h3><p class="sub">Arabian restaurant in Bogor. Customers order delivery through WhatsApp.</p><a class="btn go" href="https://nawwafresto.com" target="_blank" rel="noopener">nawwafresto.com<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></a></article></li>
+      <li class="project" data-stop="shop3"><article class="card"><h3 class="sub big">Arasi Nusantara</h3><p class="sub">Company profile for a machining and fabrication firm in Cikarang. Rebuilt from static HTML.</p><a class="btn go" href="https://arasinusa.co.id" target="_blank" rel="noopener">arasinusa.co.id<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></a></article></li>
+      <li class="project" data-stop="shop4"><article class="card"><h3 class="sub big">Empat Saudara Farma</h3><p class="sub">Online pharmacy with a catalog, cart, checkout and an admin panel for products.</p><a class="btn go" href="https://empatsaudarafarma.com" target="_blank" rel="noopener">empatsaudarafarma.com<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></a></article></li>
+      <li class="project" data-stop="shop5"><article class="card"><h3 class="sub big">NathanMerch</h3><p class="sub">Custom merch catalog for a Jakarta company. Orders go through WhatsApp.</p><a class="btn go" href="https://nathanmerch.id" target="_blank" rel="noopener">nathanmerch.id<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></a></article></li>
     </ul>
   </section>
 
   <section class="contact" id="contact" data-stop="station" aria-labelledby="contactTitle">
-    <h2 class="sub big" id="contactTitle"><span data-i18n="contact.a">Got a</span><span data-i18n="contact.b">project?</span></h2>
+    <h2 class="sub big" id="contactTitle"><span>Got a</span><span>project?</span></h2>
     <div class="actions">
       <a class="btn go" href="mailto:hilmyhafizh938@gmail.com"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zM3.5 6.5 12 13l8.5-6.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></svg>hilmyhafizh938@gmail.com</a>
       <a class="btn" href="https://linkedin.com/in/hilmy-hafizh-04a0493a2" target="_blank" rel="noopener">LinkedIn</a>
       <a class="btn" href="https://github.com/Marlblue" target="_blank" rel="noopener">GitHub</a>
     </div>
-    <footer><span>© 2026 Hilmy Hafizh</span><a href="#top" data-i18n="footer.top">Back to morning</a></footer>
+    <footer><span>© 2026 Hilmy Hafizh</span><a href="#top">Back to morning</a></footer>
   </section>
 </main>
 
@@ -88,21 +87,21 @@ document.documentElement.classList.add("loading");setTimeout(()=>document.docume
 <div class="play" id="play" role="dialog" aria-modal="true" aria-label="Play as the cat">
   <div class="hud"><div class="chip score"><svg width="26" height="18" viewBox="0 0 30 20" aria-hidden="true"><path d="M20 10 28 3v14ZM2 10c4-9 15-9 19 0-4 9-15 9-19 0Z" fill="#e59a3c" stroke="#18204a" stroke-width="2" stroke-linejoin="round"/><circle cx="8" cy="8.500" r="1.500" fill="#18204a"/></svg><span aria-live="polite" id="score">0 / 20</span></div>
   <div class="chip job" id="job" hidden><b></b><span></span></div>
-  <div class="hud-right"><div class="chip"><button class="sound" type="button" aria-pressed="false" aria-label="Sound"><svg width="22" height="20" viewBox="0 0 26 24" aria-hidden="true"><path d="M3 9v6h4l6 5V4L7 9Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path class="waves" d="M17 8.5a5 5 0 0 1 0 7M20 5.500a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"/><path class="mute" d="m17 9 6 6m0-6-6 6" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"/></svg></button></div><button class="btn" type="button" id="playClose" data-i18n="play.exit">Exit</button></div></div>
+  <div class="hud-right"><div class="chip"><button class="sound" type="button" aria-pressed="false" aria-label="Sound"><svg width="22" height="20" viewBox="0 0 26 24" aria-hidden="true"><path d="M3 9v6h4l6 5V4L7 9Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path class="waves" d="M17 8.5a5 5 0 0 1 0 7M20 5.500a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"/><path class="mute" d="m17 9 6 6m0-6-6 6" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"/></svg></button></div><button class="btn" type="button" id="playClose">Exit</button></div></div>
   <a class="btn go site" id="site" target="_blank" rel="noopener" hidden><span></span><kbd>Enter</kbd></a>
-  <button class="btn site" id="home" type="button" data-i18n="play.home" hidden>Back to town</button>
+  <button class="btn site" id="home" type="button" hidden>Back to town</button>
   <div class="fade" id="fade"></div>
   <button class="map" id="mapOpen" type="button" aria-label="Open the map"><canvas id="map" width="520" height="350"></canvas><kbd>M</kbd></button>
   <p class="toast" id="toast" role="status"></p>
   <button class="btn go ride" id="ride" type="button" hidden><span>Ride</span><kbd>E</kbd></button>
-  <button class="btn jump" id="jump" type="button" data-i18n="play.jump">Jump</button>
-  <p class="tip" id="tip" data-i18n="play.tip">Arrow keys or WASD to walk, Shift to run, Space to jump, E to ride or go indoors, M for the map. Follow the yellow light to start a delivery, or go anywhere and find 20 taiyaki.</p>
+  <button class="btn jump" id="jump" type="button">Jump</button>
+  <p class="tip" id="tip">Arrow keys or WASD to walk, Shift to run, Space to jump, E to ride or go indoors, M for the map. Follow the yellow light to start a delivery, or go anywhere and find 20 taiyaki.</p>
   <div class="atlas" id="atlas" role="dialog" aria-modal="true" aria-labelledby="atlasTitle" hidden>
     <canvas id="atlasMap"></canvas>
-    <p class="atlas-title sub" id="atlasTitle" data-i18n="map.title">Choose where to go</p>
-    <ul class="atlas-key"><li><i style="background:#e2452f"></i><span data-i18n="map.shop">My projects</span></li><li><i style="background:#ffc928"></i><span data-i18n="map.job">Delivery</span></li><li><i style="background:#fff"></i><span data-i18n="map.ride">Vehicles</span></li><li><i style="background:#f29a3a"></i>Taiyaki</li></ul>
+    <p class="atlas-title sub" id="atlasTitle">Choose where to go</p>
+    <ul class="atlas-key"><li><i style="background:#e2452f"></i><span>My projects</span></li><li><i style="background:#ffc928"></i><span>Delivery</span></li><li><i style="background:#fff"></i><span>Vehicles</span></li><li><i style="background:#f29a3a"></i>Taiyaki</li></ul>
     <div class="atlas-zoom"><button class="btn" type="button" id="zoomIn" aria-label="Zoom in">+</button><button class="btn" type="button" id="zoomOut" aria-label="Zoom out">&minus;</button></div>
-    <button class="btn atlas-close" type="button" id="atlasClose"><span data-i18n="map.close">Close</span><kbd>M</kbd></button>
+    <button class="btn atlas-close" type="button" id="atlasClose"><span>Close</span><kbd>M</kbd></button>
   </div>
 </div>
 

@@ -1,56 +1,25 @@
-/* Page behaviour: language, scrolling, and handing the scroll position to the town. */
-const ID = {
-  "nav.about":"Tentang","nav.work":"Karya","nav.contact":"Kontak","nav.play":"Main jadi kucing",
-  "hero.role":"Website developer","hero.see":"Lihat karya",
-  "about.statement":"Saya mendesain dan membangun website, dan saya peduli pada <em>detail</em> kecil yang sering dilewatkan orang.",
-  "about.p1":"Saya pegang seluruh pekerjaannya, dari layout pertama sampai domain live, dan tetap ada setelah rilis.",
-  "p0":"Situs perusahaan dan toko kursus, plus tiket bootcamp dengan check-in QR dan sertifikat.",
-  "p1":"Kafe dan coworking space di Tegal, dengan reservasi meja.",
-  "p2":"Resto Arab di Bogor. Pelanggan pesan antar lewat WhatsApp.",
-  "p3":"Company profile perusahaan machining dan fabrikasi di Cikarang. Dibangun ulang dari HTML statis.",
-  "p4":"Apotek online dengan katalog, keranjang, checkout, dan panel admin produk.",
-  "p5":"Katalog merchandise custom untuk perusahaan di Jakarta. Pesanan lewat WhatsApp.",
-  "contact.a":"Ada","contact.b":"proyek?","footer.top":"Kembali ke pagi",
-  "play.exit":"Keluar","play.home":"Balik ke kota","play.jump":"Lompat","play.tip":"Panah atau WASD buat jalan, Shift buat lari, spasi buat lompat, E buat naik kendaraan atau masuk rumah, M buat buka peta. Ikuti cahaya kuning buat mulai antar paket, atau bebas ke mana aja cari 20 taiyaki.",
-  "map.title":"Mau ke mana?","map.shop":"Karya saya","map.job":"Antaran","map.ride":"Kendaraan","map.close":"Tutup"
-};
-const WIN = {en:"All 20 found. The cat is very full.", id:"Ketemu semua. Kucingnya kenyang banget."};
-const TOUCH = {en:"Drag to walk, further to run. Tap the map to pick a place. Follow the yellow light for a delivery.", id:"Geser buat jalan, lebih jauh buat lari. Ketuk peta buat pilih tujuan. Ikuti cahaya kuning buat antar paket."};
+/* Page behaviour: scrolling, and handing the scroll position to the town. */
+const WIN = "All 20 found. The cat is very full.";
+const TOUCH = "Drag to walk, further to run. Tap the map to pick a place. Follow the yellow light for a delivery.";
 /* what play mode calls out */
 const SHOUT = {
-  hit:{en:"Ouch!", id:"Aduh!"}, train:{en:"Mind the train!", id:"Awas kereta!"}, wet:{en:"Splash!", id:"Kecebur!"}, sorry:{en:"Sorry!", id:"Maaf!"},
-  start:{en:"Delivery! Follow the light", id:"Antar paket! Ikuti cahayanya"}, late:{en:"Too late!", id:"Telat!"}, arrived:{en:"You made it!", id:"Sampai tujuan!"},
-  paid:{en:v => `Delivered! +¥${v}`, id:v => `Sampai! +¥${v}`}, air:{en:v => `Big air! ${v.toFixed(1)} s`, id:v => `Terbang! ${v.toFixed(1)} dtk`}
+  hit:"Ouch!", train:"Mind the train!", wet:"Splash!", sorry:"Sorry!", start:"Delivery! Follow the light", late:"Too late!", arrived:"You made it!",
+  paid:v => `Delivered! +¥${v}`, air:v => `Big air! ${v.toFixed(1)} s`
 };
-const PLACE = {en:{gate:"The red gate", light:"The lighthouse", pier:"The pier", tower:"Hikari Tower", park:"The park", wheel:"The big wheel", base:"Start a delivery"}, id:{gate:"Gerbang merah", light:"Mercusuar", pier:"Dermaga", tower:"Menara Hikari", park:"Taman", wheel:"Bianglala", base:"Mulai antar paket"}};
+const PLACE = {gate:"The red gate", light:"The lighthouse", pier:"The pier", tower:"Hikari Tower", park:"The park", wheel:"The big wheel", base:"Start a delivery"};
 const SHOPS = [...document.querySelectorAll(".project h3")].map(h => h.textContent);
-const VERB = {riding:{en:"Get off", id:"Turun"}, foot:{en:"Ride", id:"Naik"}, enter:{en:"Go in", id:"Masuk"}, exit:{en:"Go out", id:"Keluar"}};
+const VERB = {riding:"Get off", foot:"Ride", enter:"Go in", exit:"Go out"};
 let toastT, tipT;
 function say(kind, v){
-  const ride = document.getElementById("ride"), jump = document.getElementById("jump"), id = lang === "id";
-  if(VERB[kind]){ const on = kind === "riding"; ride.firstElementChild.textContent = VERB[kind][lang]; jump.textContent = on ? "Drift" : (id ? ID["play.jump"] : EN["play.jump"]); if(on) document.getElementById("tip").hidden = true; return; }
-  const el = document.getElementById("toast"), s = SHOUT[kind][lang]; el.textContent = typeof s === "function" ? s(v) : s; el.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove("on"), 1700);
+  const ride = document.getElementById("ride"), jump = document.getElementById("jump");
+  if(VERB[kind]){ const on = kind === "riding"; ride.firstElementChild.textContent = VERB[kind]; jump.textContent = on ? "Drift" : "Jump"; if(on) document.getElementById("tip").hidden = true; return; }
+  const el = document.getElementById("toast"), s = SHOUT[kind]; el.textContent = typeof s === "function" ? s(v) : s; el.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove("on"), 1700);
 }
 function showJob(job){
   const el = document.getElementById("job"), key = job.to.key, left = Math.ceil(job.left); el.hidden = false; el.classList.toggle("late", job.on && left <= 6);
-  const a = job.on ? `${left} ${lang === "id" ? "dtk" : "s"}` : `¥${job.cash}`, b = (typeof key === "number" ? SHOPS[key] : PLACE[lang][key]) + (job.on && job.cash ? `  ¥${job.cash}` : "");
+  const a = job.on ? `${left} s` : `¥${job.cash}`, b = (typeof key === "number" ? SHOPS[key] : PLACE[key]) + (job.on && job.cash ? `  ¥${job.cash}` : "");
   if(el.children[0].textContent !== a) el.children[0].textContent = a; if(el.children[1].textContent !== b) el.children[1].textContent = b;
 }
-const EN = {};
-document.querySelectorAll("[data-i18n]").forEach(el => EN[el.dataset.i18n] = el.innerHTML);
-let lang = "en";
-function setLang(l){
-  lang = l; document.documentElement.lang = l;
-  const d = l === "id" ? ID : EN;
-  document.querySelectorAll("[data-i18n]").forEach(el => { if(d[el.dataset.i18n] != null) el.innerHTML = d[el.dataset.i18n]; });
-  document.getElementById("playOpen").setAttribute("aria-label", d["nav.play"]);
-  document.getElementById("mapOpen").setAttribute("aria-label", l === "id" ? "Buka peta" : "Open the map");
-  document.querySelectorAll("[data-lang]").forEach(b => b.setAttribute("aria-pressed", b.dataset.lang === l));
-  document.querySelectorAll(".sound").forEach(b => b.setAttribute("aria-label", l === "id" ? "Suara" : "Sound"));
-  measure();
-}
-document.querySelectorAll("[data-lang]").forEach(b => b.addEventListener("click", () => setLang(b.dataset.lang)));
-
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches || /[?&]static/.test(location.search);
 
 /* Each section names a stop in town. Between stops the position eases, so the camera lingers at each one. */
@@ -130,14 +99,14 @@ try{
   town = await createTown({
     canvas: document.getElementById("world"), progress, reduce,
     urls: [...document.querySelectorAll(".project a")].map(a => a.href),
-    // shop boards indoors: the same words as the page, in the language of the moment
-    projects: [...document.querySelectorAll(".project")].map((p, i) => ({name:SHOPS[i], host:new URL(p.querySelector("a").href).hostname, get text(){ return p.querySelector("p").textContent; }, say:[EN["p" + i], ID["p" + i]]})),
+    // shop boards indoors: the same words as the page
+    projects: [...document.querySelectorAll(".project")].map((p, i) => ({name:SHOPS[i], host:new URL(p.querySelector("a").href).hostname, text:p.querySelector("p").textContent})),
     onSound: name => sound?.hit(name), onEnv: e => sound?.env(e), onSay: say, onJob: showJob,
     onScore: (n, total) => {
       document.getElementById("score").textContent = `${n} / ${total}`;
       const tip = document.getElementById("tip");
       if(n === 1) tip.hidden = true;
-      if(n === total){ clearTimeout(tipT); tip.textContent = WIN[lang]; tip.hidden = false; }
+      if(n === total){ clearTimeout(tipT); tip.textContent = WIN; tip.hidden = false; }
     }
   });
   document.documentElement.classList.add("ready"); measure(); subtitle();
@@ -152,10 +121,10 @@ openCrossing();
 if(town){
   const open = document.getElementById("playOpen"), close = document.getElementById("playClose");
   const root = document.documentElement, main = document.getElementById("main");
-  const tip = document.getElementById("tip");
+  const tip = document.getElementById("tip"), keysTip = tip.textContent;
   let visit = 0;
   const start = async () => {
-    tip.textContent = matchMedia("(pointer: coarse)").matches ? TOUCH[lang] : (lang === "id" ? ID : EN)["play.tip"]; tip.hidden = false; clearTimeout(tipT); tipT = setTimeout(() => tip.hidden = true, 11000);
+    tip.textContent = matchMedia("(pointer: coarse)").matches ? TOUCH : keysTip; tip.hidden = false; clearTimeout(tipT); tipT = setTimeout(() => tip.hidden = true, 11000);
     root.classList.add("playing"); root.style.overflow = "hidden"; main.inert = true; lenis?.stop();
     close.focus();
     // the island is built the first time: cut to dark while that happens
