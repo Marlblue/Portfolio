@@ -34,8 +34,8 @@ export const cityHeight = (x, z) => { for(const b of BLOCKS) if(Math.abs(x - b.x
 export const PLACES = [[126, -7, "Station"], [-84, 80, "Red gate"], [-112, -34, "Pier"], [252, -72, "Lighthouse"], [375, -20, "Downtown tower"], [315, 65, "City park"], [435, 65, "Ferris wheel"], [66, 121, "Beach"]];
 
 /* ---------- downtown ---------- */
-export function buildCity(kit){
-  const {THREE, Batch, box, cyl, ball, M, BOX, CYL, CONE, C, rng, sign, solid, leaves, toon, ink, buildPanes, addGlow, group, doors} = kit;
+export async function buildCity(kit){
+  const {share, THREE, Batch, box, cyl, ball, M, BOX, CYL, CONE, C, rng, sign, solid, leaves, toon, ink, buildPanes, addGlow, group, doors} = kit;
   const T = new Batch(), G = new Batch(T.faces), panes = [], r = rng(77);
   /* tarmac: one strip per stretch, longer than it needs to be so corners fill in */
   const slab = (x0, z0, x1, z1, y, w, c) => { const g = new THREE.PlaneGeometry(1, 1); g.rotateX(-Math.PI/2); G.add(g, c, M((x0 + x1)/2, y, (z0 + z1)/2, 0, 0, 0, Math.abs(x1 - x0) || w, 1, Math.abs(z1 - z0) || w)); };
@@ -69,7 +69,7 @@ export function buildCity(kit){
   const lamp = (x, z, dx, dz) => { cyl(T, x, 0, z, .08, 5.2, C.dark); box(T, x + dx*.8, 5.1, z + dz*.8, dx ? 1.8 : .16, .14, dz ? 1.8 : .16, C.dark); addGlow(x + dx*1.5, 4.95, z + dz*1.5, 4.2); solid.push([x, z, .2, .2, 5.2]); };
   const tree = (x, z, s) => { cyl(T, x, 0, z, .16*s, 1.8*s, C.trunk); solid.push([x, z, .36*s, .36*s, 3]); leaves.push([x, 2.6*s, z, 1.6*s]); T.sway = .06*s; ball(T, x, 2.5*s, z, 1.1*s, C.leaf); ball(T, x + .7*s, 2.2*s, z + .2, .8*s, C.leaf2); ball(T, x - .7*s, 2.3*s, z - .1, .8*s, C.leaf); ball(T, x + .1, 3.3*s, z, .75*s, C.leaf2); T.sway = 0; };
 
-  BLOCKS.forEach(b => {
+  for(const b of BLOCKS){ await share();
     box(G, b.x, -.4, b.z, b.w, .4 + KERB, b.d, C.walk); box(T, b.x, -.4, b.z - b.d/2 + .12, b.w + .02, .4 + KERB + .012, .24, C.curb); box(T, b.x, -.4, b.z + b.d/2 - .12, b.w + .02, .4 + KERB + .012, .24, C.curb);
     [-1, 1].forEach(s => { box(T, b.x + s*(b.w/2 - .12), -.4, b.z, .24, .4 + KERB + .012, b.d - .5, C.curb); [-.3, .3].forEach(k => lamp(b.x + b.w*k, b.z + s*(b.d/2 - .6), 0, s)); });
     const id = `${b.i},${b.j}`;
@@ -93,10 +93,10 @@ export function buildCity(kit){
       const deep = Math.min(12, b.d/2 - 3.4); [-1, 1].forEach(s => { let x = b.x - b.w/2 + 3; while(x < b.x + b.w/2 - 10){ const w = Math.min(9 + r()*4, b.x + b.w/2 - 3 - x); tower(x + w/2, b.z + s*(b.d/2 - 3 - deep/2), w, deep, (b.j === 0 ? 11 : 7.5) + r()*(b.j === 0 ? 15 : 8), s); x += w + 1.9; } });
       [-1, 1].forEach(s => tree(b.x + s*(b.w/2 - 1.4), b.z, 1.1));
     }
-  });
+  }
   // harbour wall and a line of palms-to-be along the east shore
   for(let z = -70; z < 116; z += 13) tree(481 + r()*8, z, 1.2 + r()*.5); for(let x = 292; x < 470; x += 12) tree(x, 99 + r()*8, 1.2 + r()*.5);
-  group.add(T.tiles(toon, ink, {cast:false}), G.tiles(toon, null, {cast:false}), buildPanes(panes));
+  group.add(await T.tilesSlowly(toon, ink, {cast:false}), await G.tilesSlowly(toon, null, {cast:false}), buildPanes(panes));
 
   /* the wheel */
   const hub = new THREE.Group(), rim = new Batch(), cabins = []; hub.position.set(435, 14, (ZS[2] + ZS[3])/2);

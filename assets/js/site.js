@@ -94,7 +94,7 @@ async function openCrossing(){
 }
 lenis?.stop();
 
-let town = null;
+let town = null, packed = 0;
 try{
   await Promise.all([document.fonts.load('80px "Dela Gothic"', "HILMY"), document.fonts.load('80px "Dela Gothic"', "学校")]);
   const { createTown } = await import("./town.js");
@@ -103,7 +103,7 @@ try{
     urls: [...document.querySelectorAll(".project a")].map(a => a.href),
     // shop boards indoors: the same words as the page
     projects: [...document.querySelectorAll(".project")].map((p, i) => ({name:SHOPS[i], host:new URL(p.querySelector("a").href).hostname, text:p.querySelector("p").textContent})),
-    onSound: name => sound?.hit(name), onEnv: e => sound?.env(e), onSay: say, onJob: showJob,
+    onSound: name => sound?.hit(name), onEnv: e => sound?.env(e), onSay: say, onJob: showJob, onLoad: v => packed = v,
     onScore: (n, total) => {
       document.getElementById("score").textContent = `${n} / ${total}`;
       const tip = document.getElementById("tip");
@@ -125,22 +125,38 @@ if(town){
   const root = document.documentElement, main = document.getElementById("main");
   const tip = document.getElementById("tip"), keysTip = tip.textContent;
   let visit = 0;
+  const pack = document.getElementById("pack"), boxes = [...pack.querySelectorAll(".p-box")], fade = document.getElementById("fade");
+  const frames = async n => { while(n--) await new Promise(requestAnimationFrame); }, wait = ms => new Promise(r => setTimeout(r, ms));
   const start = async () => {
-    tip.textContent = matchMedia("(pointer: coarse)").matches ? TOUCH : keysTip; tip.hidden = false; clearTimeout(tipT); tipT = setTimeout(() => tip.hidden = true, 11000);
-    root.classList.add("playing"); root.style.overflow = "hidden"; main.inert = true; lenis?.stop();
-    close.focus();
-    // the island is built the first time: cut to dark while that happens
-    const fade = document.getElementById("fade"), frames = async n => { while(n--) await new Promise(requestAnimationFrame); }, mine = ++visit;
-    await frames(2); fade.classList.add("on"); await new Promise(r => setTimeout(r, 210));
-    if(mine === visit && root.classList.contains("playing")){ town.play(true); await frames(4); }
-    if(mine === visit) fade.classList.remove("on");
+    const mine = ++visit, here = () => mine === visit;
+    root.classList.add("playing"); root.style.overflow = "hidden"; main.inert = true; lenis?.stop(); tip.hidden = true;
+    if(town.ready){ // been here before: a short cut to dark
+      close.focus(); await frames(2); fade.classList.add("on"); await wait(210); if(!here()) return;
+      town.play(true); await frames(4); if(!here()) return;
+      fade.classList.remove("on");
+    }else if(!await load(here)) return;
+    close.focus(); tip.textContent = matchMedia("(pointer: coarse)").matches ? TOUCH : keysTip; tip.hidden = false; clearTimeout(tipT); tipT = setTimeout(() => tip.hidden = true, 11000);
   };
+  /* The first time, the rest of the town has to be built. Meanwhile the cat loads up: each parcel on its back is a sixth of the work. */
+  async function load(here){
+    boxes.forEach(b => b.classList.remove("on")); pack.className = "pack"; pack.hidden = false; pack.focus();
+    let failed = false; const stacking = (async () => { for(let i = 0; i < 6 && here() && !failed; i++){ while(packed < (i + 1)/6 - .001 && here() && !failed) await wait(40); boxes[i].classList.add("on"); await wait(reduce ? 0 : 110); } })();
+    try{
+      await wait(reduce ? 0 : 340); if(!here()) return false; // covered: nothing needs drawing behind it
+      town.run(false); await town.prepare(); await stacking; if(!here()) return false;
+      town.play(true); town.run(true); await frames(5); await wait(reduce ? 0 : 260); if(!here()) return false;
+    }catch(err){ failed = true; console.warn("The open town could not be built:", err); if(here()) stop(); return false; }
+    pack.classList.add("go"); setTimeout(() => { if(here()) pack.hidden = true; }, reduce ? 0 : 620);
+    return true;
+  }
   const stop = () => {
     if(!root.classList.contains("playing")) return;
-    visit++; document.getElementById("fade").classList.remove("on");
+    visit++; fade.classList.remove("on"); pack.hidden = true;
     root.classList.remove("playing"); root.style.overflow = ""; main.inert = false; lenis?.start();
-    town.play(false); open.focus();
+    town.play(false); town.run(true); open.focus();
   };
+  // a head start, unseen, for anyone about to press it
+  ["pointerenter", "focus"].forEach(e => open.addEventListener(e, () => { if(!root.classList.contains("loading")) town.build().catch(() => {}); }));
   open.addEventListener("click", start); close.addEventListener("click", stop);
   addEventListener("keydown", e => { if(!root.classList.contains("playing")) return;
     const site = document.getElementById("site");

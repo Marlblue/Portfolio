@@ -53,15 +53,18 @@ class Batch{
     return this;
   }
   /* The town is far bigger than any one view. Cut into tiles, whatever is off screen costs nothing. */
-  tiles(mat, ink, opts, size = 56){
+  *cut(mat, ink, opts, size = 56){
     const cells = new Map(), n = this.p.length/9, group = new THREE.Group(), P = this.p;
     for(let i = 0; i < n; i++){ const k = i*9, key = Math.floor((P[k] + P[k + 3] + P[k + 6])/3/size)*4096 + Math.floor((P[k + 2] + P[k + 5] + P[k + 8])/3/size); let l = cells.get(key); if(!l) cells.set(key, l = []); l.push(i); }
     for(const list of cells.values()){
       const part = new Batch(null); for(const [k, w] of [["p", 9], ["n", 9], ["c", 9], ["o", 9], ["s", 3]]){ const from = this[k], to = new Float32Array(list.length*w); for(let a = 0, q = 0; a < list.length; a++) for(let j = list[a]*w, e = j + w; j < e; j++) to[q++] = from[j]; part[k] = to; }
       const m = part.build(mat, ink, opts); m.matrixAutoUpdate = false; group.add(m); if(ink) TILES.push(m);
+      yield;
     }
     return group;
   }
+  tiles(...a){ const it = this.cut(...a); for(;;){ const {done, value} = it.next(); if(done) return value; } }
+  async tilesSlowly(...a){ const it = this.cut(...a); for(;;){ const {done, value} = it.next(); if(done) return value; await share(); } }
   build(mat, ink, {cast = true, receive = true} = {}){
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(this.p instanceof Float32Array ? this.p : new Float32Array(this.p), 3));
@@ -171,8 +174,10 @@ function sign(text, w, h, {bg = "#fff", fg = "#18204a", edge = "#18204a", vertic
 /* ====================================================================== */
 // hand the browser a frame, so the loading screen keeps moving while the town goes up
 const breathe = () => new Promise(r => requestAnimationFrame(() => setTimeout(r)));
+/* for long jobs: hands the thread back once this frame's share is used up */
+let shareFrom = 0; const share = async () => { if(performance.now() - shareFrom > 9){ await breathe(); shareFrom = performance.now(); } };
 
-export async function createTown({canvas, progress, reduce, urls, projects = [], onScore, onSound = () => {}, onEnv = () => {}, onSay = () => {}, onJob = () => {}}){
+export async function createTown({canvas, progress, reduce, urls, projects = [], onScore, onSound = () => {}, onEnv = () => {}, onSay = () => {}, onJob = () => {}, onLoad = () => {}}){
   const renderer = new THREE.WebGLRenderer({canvas, antialias:true, powerPreference:"high-performance"});
   renderer.debug.checkShaderErrors = false; // asking for errors makes the page wait on every shader
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -574,14 +579,14 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
 
   const across = new THREE.Group(); across.visible = false; scene.add(across);
   const ring = new THREE.Group(); ring.visible = false; scene.add(ring);
-  let built = false, courier = null, rides = null, city = null; const cityGroup = new THREE.Group(); across.add(cityGroup);
+  let courier = null, rides = null, city = null; const cityGroup = new THREE.Group(); across.add(cityGroup);
   /* doors: where to stand, which way the front faces (+1 towards +z), and what is behind it */
   const doors = [[0, "school"], [2.3, "cafe"], [0, "ramen"], [3.4, "workshop"], [1.7, "pharmacy"], [2.7, "merch"]].map(([o, kind], i) => ({x:SHOP_X[i] + o, z:-.6, face:1, kind, shop:i}));
-  function openWorld(){
-    built = true;
+  async function openWorld(){
+    shareFrom = performance.now();
     const keep = [T, G, panes, signs, lampAt];
     const fresh = () => { T = new Batch(); G = new Batch(T.faces); panes = []; signs = new THREE.Group(); lampAt = []; };
-    const finish = to => { to.add(T.tiles(toon, ink, {cast:false}), G.tiles(toon, null, {cast:false}), signs, buildPanes(panes)); lampAt.forEach(([x, y, z, q]) => addGlow(wx(x), y, wz(z), q)); };
+    const finish = async to => { to.add(await T.tilesSlowly(toon, ink, {cast:false}), await G.tilesSlowly(toon, null, {cast:false}), signs, buildPanes(panes)); lampAt.forEach(([x, y, z, q]) => addGlow(wx(x), y, wz(z), q)); };
     const door2 = (x, z) => { box(T, x, .1, z, 1.5, 2.4, .16, C.wood); pane(x, 1.4, z + .1, 1, 1.6); };
 
     /* across the street: built facing +z like everything else, then turned round */
@@ -589,7 +594,7 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
     fresh(); turned = true;
     {
     const r = rng(31), kinds = [["パン屋", 0xffe0b0, 0xc9694a, "#c9694a"], ["花屋", 0xe3f1dd, 0xf47c9d, "#d8447a"], ["本屋", 0xe9f0fb, 0x26367f, "#26367f"], ["魚屋", 0xd6ecf7, 0x2d6fe0, "#1f4fae"], ["猫カフェ", 0xfff0cf, 0x2f7f67, "#2f7f67"], ["銭湯", 0xf3e6da, 0x7d5f9c, "#5c4380"]];
-    for(let sx = -40, i = 0; sx < 150; sx += 11.5, i++){
+    for(let sx = -40, i = 0; sx < 150; sx += 11.5, i++){ await share();
       const x = -sx, shop = i % 3 !== 1, w = 8 + r()*1.4, h = shop ? 5.6 + (i % 2)*1 : 4.2, k = kinds[(i - Math.floor((i + 1)/3)) % 6];
       box(T, x, 0, F - 2.6, w, h, 5.2, shop ? k[1] : walls[i % 4]);
       block(x, F - 2.6, w, 5.2, h + 1); [-2.4, 2.4].forEach(o => winBack(x + o, h - 1.75, F - 5.2, 1.5, 1.1));
@@ -609,13 +614,13 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
     box(G, -60, -.3, -19.25, 420.1, .44, 22.5, C.grass); // lawns behind the shops
     box(G, 98, -.3, -4.9, 104, .44, 6.2, C.grass); box(G, -211.5, -.3, -4.9, 117, .44, 6.2, C.grass);
     }
-    finish(south); turned = false;
+    await finish(south); turned = false; onLoad(.15);
 
     /* the rest of the island */
     fresh();
     const r = rng(9);
     { const p = [], c = [], idx = [], grass = new THREE.Color(0x63b746), dark = new THREE.Color(0x4ca344), sand = new THREE.Color(0xf4dca4), wet = new THREE.Color(0xcfae78), path = new THREE.Color(0xd9c39a), q = new THREE.Color();
-      for(let j = 0; j < NZ; j++) for(let i = 0; i < NX; i++){
+      for(let j = 0; j < NZ; j++, await share()) for(let i = 0; i < NX; i++){
         const x = GX + i*STEP, z = GZ + j*STEP, y = heights[j*NX + i], d = shore(x, z); p.push(x, y, z);
         if(y < -1.9) q.copy(wet); else if(d < 5) q.copy(sand); else if(Math.abs(x + 84) < 2.2 && z > 38 && z < 82) q.copy(path); else q.copy(grass).lerp(dark, Math.min(1, Math.max(0, y)/11 + .25*Math.abs(Math.sin(x*.07)*Math.cos(z*.09))));
         c.push(q.r, q.g, q.b); if(i < NX - 1 && j < NZ - 1){ const k = j*NX + i; idx.push(k, k + NX, k + 1, k + 1, k + NX, k + NX + 1); }
@@ -625,7 +630,7 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
     // woods, on real ground, with gaps to run through
     const LEAF = new THREE.IcosahedronGeometry(1, 2);
     for(let n = 0, tries = 0; n < 150 && tries < 3600; tries++){
-      const x = -216 + r()*486, z = -90 + r()*204; if(shore(x, z) < 9) continue;
+      await share(); const x = -216 + r()*486, z = -90 + r()*204; if(shore(x, z) < 9) continue;
       if(z > -15 && z < 11.5 || x > 266 || nearRoad(x, z, 6.5)) continue; if(x > -52 && x < 215 && z > -45 && z < 41) continue; if(Math.abs(x + 84) < 6 && z > 36) continue; if(Math.hypot(x - 252, z + 72) < 9) continue;
       if(leaves.some(([a, , b]) => Math.hypot(a - x, b - z) < 5.5)) continue;
       const y = surface(x, z), q = 1.3 + r()*.8; n++;
@@ -634,6 +639,7 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
       [[0, 2.5, 0, 1.2, C.leaf], [.7, 2.2, .3, .8, C.leaf], [-.7, 2.3, -.2, .85, C.leaf], [.1, 3.3, .1, .8, C.leaf2]].forEach(([a, h, b, k, col]) => T.add(LEAF, col, M(x + a*q, y + h*q, z + b*q, 0, 0, 0, k*q, k*q, k*q))); T.sway = 0;
     }
     for(let i = 0; i < 150; i++){ const x = -146 + r()*92, z = 13 + r()*24, y = surface(x, z); if(Math.abs(x + 84) > 3) { G.sway = .12; G.grow = true; cyl(G, x, y, z, .035, 1.5, 0x3f8c3a); G.grow = false; G.add(CYL, C.yellow, M(x, y + 1.5, z - .05, Math.PI/2 + .12, 0, 0, .26, .06, .26)); G.add(CYL, 0x7b4a26, M(x, y + 1.5, z, Math.PI/2, 0, 0, .13, .14, .13)); G.sway = 0; } }
+    await share(); onLoad(.3);
     // hilltop gate
     { const x = -84, z = 80, y = surface(x, z) - .2, v = 0xe2452f; [-2.3, 2.3].forEach(o => { cyl(T, x + o, y, z, .28, 5.4, v); cyl(T, x + o, y, z, .36, .6, C.dark); block(x + o, z, .6, .6, y + 6); }); box(T, x, y + 4, z, 6, .36, .36, v); box(T, x, y + 5.3, z, 7.6, .4, .6, v); box(T, x, y + 5.7, z, 8.2, .22, .8, C.dark); box(T, x, y + 4.36, z, .4, .95, .3, v); }
     // lighthouse
@@ -648,15 +654,18 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
     [[-137, 1], [257, -1]].forEach(([x, d]) => { box(T, x, -.2, TRACK_Z, 27, 5.6, 5, C.concrete); box(T, x, 5.4, TRACK_Z, 28, .5, 5.8, C.curb); box(G, x + d*13.5, 0, TRACK_Z, .1, 4.5, 3.4, 0x141a3c); block(x, TRACK_Z, 27, 5, 9); });
     for(let x = -149; x < 270; x += .9) if(x < -70 || x > 190) box(G, x, 0, TRACK_Z, .28, .1, 2.6, 0x7a6354);
     for(let x = -147; x < 268; x += 5) if(x < -60 || x > 190) box(G, x, -.4, 4.6, 2.4, .405, .14, C.line);
-    finish(across);
+    await finish(across);
     [T, G, panes, signs, lampAt] = keep;
     // a full ring of cloud, now that the camera can turn
     for(let i = 0; i < 11; i++){ const src = clouds[[0, 1, 3, 7, 5, 2, 8][i % 7]].m, m = new THREE.Mesh(src.geometry, src.material), a = i/11*Math.PI*2 + .2, h = src.geometry.parameters.height, k = .8 + (i*3 % 4)*.1; m.scale.setScalar(k); m.position.set(Math.cos(a)*265, h*k/2 - (i % 7 === 6 ? -48 : 10), Math.sin(a)*265); m.rotation.y = -a - Math.PI/2; ring.add(m); }
     fish.forEach(f => { if(f.userData.y === null) f.userData.y = Math.max(surface(f.userData.x, f.userData.z), SEA) + .9; });
-    city = buildCity({THREE, Batch, box, cyl, ball, M, BOX, CYL, CONE, C, rng, sign, solid, leaves, toon, ink, buildPanes, addGlow, group:cityGroup, doors});
+    onLoad(.4); await share();
+    city = await buildCity({share, THREE, Batch, box, cyl, ball, M, BOX, CYL, CONE, C, rng, sign, solid, leaves, toon, ink, buildPanes, addGlow, group:cityGroup, doors});
+    onLoad(.55); await share();
     courier = createCourier({THREE, scene, toon, ink, Batch, box, ball, M, C, F, doors, shopX:SHOP_X, back:body, addGlow, reduce, lerp, clamp});
+    await share();
     rides = createRides({addGlow, courier, onDeliver:n => onSay("parcel", n), onFinish:allDone, THREE, scene, toon, ink, Batch, box, cyl, ball, M, CYL, CONE, C, SEA, solid, surface, shore, me, folk, reduce, sound:onSound, spray, say:onSay, knockCat, clamp, lerp, shops:SHOP_X.map((x, i) => ({x, z:.5, key:i, name:projects[i].name}))});
-
+    rides.show(false); settleWorld(); await share(); onLoad(.6);
   }
 
   await breathe();
@@ -774,6 +783,7 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
       solid.push([me2.x, me2.z, 1.1, .6, me2.y + .62]);
     }
   });
+  const [pupil, shopper, cyclist, pinkCat, gardenCat] = folk.filter(f => f.a !== undefined); // the ones on the move
   const talk = document.getElementById("talk"); let talker = null;
   function live(t, dt){
     let best = 2.8, who = null;
@@ -787,7 +797,8 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
       if(f.a !== undefined){
         const ahead = playing && Math.abs(me.z - f.z) < 1.4 && (me.x - f.x)*f.dir > 0 && Math.abs(me.x - f.x) < 3.2, go = !reduce && !(close || ahead);
         f.pace = lerp(f.pace ?? f.v, go ? f.v : 0, 1 - Math.exp(-dt*5)); f.x += f.dir*f.pace*dt; f.step = (f.step || 0) + f.pace*dt*(f.k ? 5.5 : f.kind === "bike" ? 2 : 3.4);
-        if((f.x - f.b)*Math.sign(f.b - f.a) > 0) f.dir = Math.sign(f.a - f.b); else if((f.x - f.a)*Math.sign(f.b - f.a) < 0) f.dir = Math.sign(f.b - f.a);
+        const [lo, hi] = !playing && f.beat || [Math.min(f.a, f.b), Math.max(f.a, f.b)];
+        if(f.x > hi){ f.dir = -1; if(!playing) f.x = hi; } else if(f.x < lo){ f.dir = 1; if(!playing) f.x = lo; }
       }
       // people are modelled facing the camera, cats facing along the street
       let want = f.a !== undefined && !(close && f.kind !== "bike") ? (f.k ? (f.dir > 0 ? 0 : Math.PI) : f.dir*Math.PI/2) : close && f.kind !== "sleep" ? Math.atan2(me.x - f.x, me.z - f.z) - (f.k ? Math.PI/2 : 0) : f.ry ?? 0;
@@ -862,6 +873,11 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
         ...SHOP_X.map((x, i) => S([x - off - .9, 3.3, back], [x - off, 3.9, F], [.7, 1, 1.3, 1.6, 1.95, 2.35][i], x + 1.2, 2.7)),
         S([STATION_X - 3.5, 2.8, 17], [STATION_X - 2.6, 5.5, -8], 3, STATION_X + 1.6, .6)];
     }
+    // in the scroll view the walkers keep to a stretch where they never pass behind a subtitle
+    { const card = document.querySelector(".card"), z = 1.7, seen = 2*Math.tan(THREE.MathUtils.degToRad(17.5))*a*(stops[2].p.z - z), mid = stops[2].l.x - SHOP_X[0];
+      const lo = narrow ? -4 : clamp(mid + ((card.offsetLeft + card.offsetWidth)/W - .5)*seen + .7, -6, 1), hi = narrow ? 4 : clamp(SHOP_X[1] - SHOP_X[0] + mid - seen/2 - .7, lo + 2.5, 4.5);
+      [[pupil, 0], [pinkCat, 3], [shopper, 4]].forEach(([f, i]) => f.beat = [SHOP_X[i] + lo, SHOP_X[i] + hi]);
+      gardenCat.beat = [-8, 3]; cyclist.beat = [STATION_X - 11, 148]; }
     // name: laid out like the heading it stands in for
     const vh = 2*150*Math.tan(THREE.MathUtils.degToRad(17.5)), vw = vh*a, pad = clamp(.04*W, 18, 64)/W*vw;
     const w = Math.min(narrow ? vw - pad*1.3 : vw*.62, vh*(narrow ? .4 : H < 500 ? .42 : .56)*name.userData.ar), h = w/name.userData.ar;
@@ -954,7 +970,6 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
   const HOME = {x:-14, y:0, z:1.2, vx:0, vz:0, vy:0, floor:0, ground:true, swim:false, face:0, aim:0, yaw:0, yawT:0, pitch:.3, dist:6.4, want:6.4, clear:0, lift:0, look:0, lookT:0, down:0, safe:0, roll:0, tx:0, tz:0, show:null, on:null, inside:null};
   const home = document.getElementById("home"); home.addEventListener("click", () => { rides?.leave(true); leaveRoom(); Object.assign(me, HOME); home.hidden = true; document.getElementById("playClose").focus(); });
   function play(on){
-    if(on && !built){ openWorld(); settleWorld(); }
     playing = on; setEco(eco.level); eco.t = -2; farHills.visible = parked.visible = !on; home.hidden = true; playT = 6;
     sea.position.set(60, SEA, -181); sea.scale.y = on ? 3 : 1;
     const sc = sun.shadow.camera, e = on ? 42 : 26; sc.left = -e; sc.right = e; sc.top = on ? 42 : 20; sc.bottom = on ? -42 : -16; sc.far = on ? 160 : 110; sc.updateProjectionMatrix(); canvas.style.cursor = ""; fish.forEach(f => f.visible = on); across.visible = ring.visible = on; clouds.forEach(c => c.m.visible = !on); site.hidden = true; near = -1; ptr.down = false; for(const k in keys) keys[k] = false;
@@ -1139,7 +1154,28 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
   await Promise.race([renderer.compileAsync(scene, camera), new Promise(r => setTimeout(r, 5000))]);
   { const parts = scene.children.filter(o => o.visible && !o.isLight && !o.isCamera); parts.forEach(o => o.visible = false);
     for(let n = 0; n < parts.length;){ const t0 = performance.now(); do parts[n++].visible = true, renderer.render(scene, camera); while(n < parts.length && performance.now() - t0 < 7); await breathe(); } }
+  /* The open town, made on first use. build() can run early, unseen, while someone reaches for the button. warm() sends the
+     result to the graphics card a little at a time; every step puts the scene back as it was, so leaving halfway is safe. */
+  let building = null, warming = null, ready = false; const known = new Set(scene.children);
+  const build = () => building ||= openWorld();
+  async function warm(){
+    await Promise.race([renderer.compileAsync(scene, camera), new Promise(r => setTimeout(r, 5000))]);
+    const nodes = [], parts = []; [across, ring, ...scene.children.filter(o => !known.has(o))].forEach(root => root.traverse(o => { nodes.push(o); if(o.geometry && !o.parent.geometry) parts.push(o); }));
+    const rest = scene.children.filter(o => known.has(o) && !o.isLight && o !== across && o !== ring), all = [...nodes, ...rest];
+    for(let n = 0; n < parts.length;){
+      const t0 = performance.now();
+      do{
+        const now = parts.slice(n, n += 5), was = all.map(o => [o.visible, o.frustumCulled]), auto = renderer.shadowMap.autoUpdate;
+        nodes.forEach(o => o.visible = true); parts.forEach(o => o.visible = false); rest.forEach(o => o.visible = false); renderer.shadowMap.autoUpdate = false;
+        now.forEach(o => { o.visible = true; o.traverse(q => q.frustumCulled = false); }); renderer.render(scene, camera);
+        all.forEach((o, i) => [o.visible, o.frustumCulled] = was[i]); renderer.shadowMap.autoUpdate = auto;
+      }while(n < parts.length && performance.now() - t0 < 9);
+      onLoad(.6 + .4*Math.min(1, n/parts.length)); await breathe();
+    }
+    ready = true;
+  }
+  const prepare = async () => { await build(); await (warming ||= warm()); };
   // the page decides when to draw: the loading train needs the graphics card to itself
   const run = on => { cancelAnimationFrame(raf); if(on){ last = performance.now(); raf = requestAnimationFrame(tick); } };
-  return {run, play, eco, cat:me, surface, solid, get rides(){ return rides; }};
+  return {run, play, build, prepare, get ready(){ return ready; }, eco, cat:me, surface, solid, get rides(){ return rides; }};
 }
