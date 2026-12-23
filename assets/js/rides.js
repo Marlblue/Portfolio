@@ -11,7 +11,7 @@ export const RIDES = {
 };
 
 export function createRides(kit){
-  const {THREE, scene, toon, ink, Batch, box, cyl, ball, M, CYL, CONE, C, SEA, solid, surface, me, folk, shops, reduce, courier, onDeliver, onFinish, sound, spray, say, knockCat, clamp, lerp, shore} = kit;
+  const {THREE, scene, toon, ink, Batch, box, cyl, ball, M, CYL, CONE, C, SEA, solid, surface, me, folk, shops, reduce, addGlow, courier, onDeliver, onFinish, sound, spray, say, knockCat, clamp, lerp, shore} = kit;
   const ease = (rate, dt) => 1 - Math.exp(-dt*rate), away = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
   const WHEEL = new THREE.TorusGeometry(1, .28, 8, 18);
   const near = (o, d) => Math.abs(o.x - me.x) < d && Math.abs(o.z - me.z) < d;
@@ -59,8 +59,9 @@ export function createRides(kit){
   park("scooter", scooter(0xe2452f), -10.4, .1, 0); park("scooter", scooter(0x35b3a8), 45.4, .05, 0); park("scooter", scooter(0xffc928), 107, .05, Math.PI); park("scooter", scooter(0xf58ab0), -80, 50, 1.57); park("scooter", scooter(0x2d6fe0), 246, -60, 2.6);
   park("truck", truck(0x9ad0c2), -46, .1, 0); park("truck", truck(0xf29a3a), 158, 10.8, Math.PI); park("boat", boat(), -108.2, -34, 1.57); { let z = 124, x = 512; while(surface(96, z) > SEA - 1.6) z++; while(surface(x, 40) > SEA - 1.6) x++; park("boat", boat(), 96, z, -1.57); park("boat", boat(), x, 40, 0); } // moored just off the beach
   park("car", roadster(0xe2452f), 121, 1.1, 0); park("car", roadster(0x2d6fe0), 290.4, 15, 1.57); park("car", roadster(0xffc928), 391, 9.5, 0); park("scooter", scooter(0xfbfcff), 350.6, 60, 1.57); park("scooter", scooter(0x7d5f9c), -194.6, 26, 1.57);
+  rides.forEach(v => addGlow(v.spec.len*.55, v.spec.h*.6, 0, 2.6, v.tilt)); // headlamps, lit after dark with the street
   const floorAt = (v, x, z) => v.spec.water ? SEA + .02 : surface(x, z);
-  const reset = v => { const [x, z, h] = v.home; Object.assign(v, {x, z, h, y:floorAt(v, x, z), vx:0, vz:0, vy:0, st:0, climb:0, air:0, pitch:0, roll:0, show:null, awake:true}); };
+  const reset = v => { const [x, z, h] = v.home; Object.assign(v, {x, z, h, y:floorAt(v, x, z), vx:0, vz:0, vy:0, st:0, charge:0, boost:0, climb:0, air:0, pitch:0, roll:0, show:null, awake:true}); };
 
   // keep a round body out of the walls; returns how hard it hit
   function collide(o, r, step = .36){
@@ -80,7 +81,10 @@ export function createRides(kit){
     const s = v.spec, c = Math.cos(v.h), n = Math.sin(v.h); let f = v.vx*c - v.vz*n, side = v.vx*n + v.vz*c;
     if(!v.air){
       if(gas > 0) f += (f < 0 ? 24 : s.acc*Math.max(0, 1 - f/s.top))*gas*dt; else if(gas < 0) f += (f > 0 ? 24 : s.acc*.6*Math.max(0, 1 + f/(s.top*.35)))*gas*dt;
-      f *= Math.exp(-dt*(gas ? .12 : v === ride ? .8 : 2.4)); side *= Math.exp(-dt*(drift ? 1.5 : s.grip)); if(drift) f *= Math.exp(-dt*.55);
+      f *= Math.exp(-dt*(gas ? .12 : v === ride ? .8 : 2.4)); side *= Math.exp(-dt*(drift ? 1.5 : s.grip)); if(drift) f *= Math.exp(-dt*.4);
+      // hold a slide, then let go: it pays back as a push
+      if(drift && Math.abs(side) > 1.8 && f > 5) v.charge = Math.min(1.4, v.charge + dt); else if(!drift){ if(v.charge > .45){ v.boost = .35 + v.charge*.5; if(v === ride){ sound("boost"); shake = Math.max(shake, .1); } } v.charge = 0; }
+      if(v.boost > 0){ v.boost -= dt; if(f < s.top*1.35) f += 30*dt; } else if(f > s.top) f -= (f - s.top)*1.1*dt;
     }
     v.st = lerp(v.st, turn, ease(9, dt)); v.h -= v.st*s.turn*(s.water && Math.abs(f) < 2 ? .4*Math.sign(gas || f) : clamp(f/5, -1, 1))/(1 + Math.abs(f)/30)*(drift ? 1.45 : 1)*(v.air ? .35 : 1)*dt;
     v.vx = f*c + side*n; v.vz = -f*n + side*c;
@@ -270,6 +274,7 @@ export function createRides(kit){
       }
       traffic(dt); people(dt); tumble(dt); errands(dt, t);
       if(ride && Math.abs(ride.side) > 3.2 && !ride.air && Math.random() < dt*40) spray(1, !!ride.spec.water, ride.x - Math.cos(ride.h)*.8, ride.y + .1, ride.z + Math.sin(ride.h)*.8);
+      if(ride && (ride.charge > .45 || ride.boost > 0) && Math.random() < dt*55){ const c = Math.cos(ride.h), n = Math.sin(ride.h), k = ride.spec.len*.45; courier.spark(ride.x - c*k, ride.y + .15, ride.z + n*k, ride.boost > 0 ? 0xff8a3d : 0xffe27a); }
       close = null; if(!ride && !me.down){ let best = 2.6; for(const v of rides){ const d = Math.hypot(v.x - me.x, v.z - me.z) - v.spec.len*.25; if(d < best && Math.abs(v.y - me.y) < 3.2){ best = d; close = v; } } }
       chart.update(dt, {fish, cars, rides, job, arrived:() => { say("arrived"); sound("fish"); }}); beacon.visible = !!chart.way && !me.inside; if(beacon.visible) beacon.position.set(chart.way[0], Math.max(SEA, surface(...chart.way)) + 20, chart.way[1]);
     }

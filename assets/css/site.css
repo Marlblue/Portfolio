@@ -96,7 +96,7 @@ main a,main button{pointer-events:auto}
 /* a subtitle, not a box: it stays put while the town moves, and shows only at its own building */
 .card{max-width:34rem}
 .card h3{font:400 clamp(1.7rem,2.9vw,2.8rem)/1.1 var(--display);letter-spacing:-.01em;text-wrap:balance}
-.card p{margin:.6rem 0 1rem;font-weight:900;font-size:clamp(1.1rem,1.35vw,1.3rem);line-height:1.4;text-wrap:balance}
+.card p{margin:.6rem 0 1rem;font-weight:900;font-size:clamp(1.1rem,1.5vw,1.5rem);line-height:1.4;text-wrap:balance}
 .ready .card{position:fixed;left:var(--pad);bottom:clamp(1.5rem,5vh,3.25rem);opacity:0;translate:0 10px;pointer-events:none;transition:opacity .22s,translate .5s var(--ease)}
 .ready .card.on{opacity:1;translate:0 0;transition-delay:.08s}
 .ready .card a{pointer-events:none}

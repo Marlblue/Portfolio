@@ -53,6 +53,7 @@ export function createSound(ctx = new (window.AudioContext || window.webkitAudio
     mount: () => { tone(220, .1, .08, {end:330}); puff(380, .12, .2); },
     door: () => { puff(300, .14, .5); [79, 86].forEach((n, i) => chime(n, ctx.currentTime + .1 + i*.13, .05)); },
     shutter: () => { for(let i = 0; i < 7; i++) puff(900 + i*130, .07, .2, ctx.currentTime + i*.06); [72, 76, 79, 84].forEach((n, i) => chime(n, ctx.currentTime + .4 + i*.1, .07)); },
+    boost: () => { puff(1200, .45, .35); tone(180, .4, .1, {end:520, soft:.03}); },
     boom: () => { puff(190, .7, .5); puff(2600, .5, .06, ctx.currentTime + .12); },
     late: () => [67, 63, 60].forEach((n, i) => tone(hz(n), .35, .09, {at:ctx.currentTime + i*.16})),
     step: () => puff(420 + Math.random()*160, .09, .16),

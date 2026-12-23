@@ -32,7 +32,7 @@ export function createCourier({THREE, scene, toon, ink, Batch, box, ball, M, C, 
   const add = (p, o) => { if(p.list.length < p.n) p.list.push(o); };
   function fly(p, dt, drag, g){
     p.list = p.list.filter(o => (o.life -= dt) > 0); p.m.count = p.list.length;
-    p.list.forEach((o, i) => { const k = Math.exp(-dt*drag); o.vx *= k; o.vy = o.vy*k - g*dt; o.vz *= k; o.x += o.vx*dt; o.y += o.vy*dt; o.z += o.vz*dt; o.r += dt*o.spin; const s = Math.min(1, o.life/o.fade); p.m.setMatrixAt(i, mx.compose(ps.set(o.x, o.y, o.z), qt.setFromEuler(eu.set(o.r, o.r*.7, 0)), sc.setScalar(s))); p.m.setColorAt(i, col.set(o.c)); });
+    p.list.forEach((o, i) => { const k = Math.exp(-dt*drag); o.vx *= k; o.vy = o.vy*k - g*dt; o.vz *= k; o.x += o.vx*dt; o.y += o.vy*dt; o.z += o.vz*dt; o.r += dt*o.spin; const s = Math.min(1, o.life/o.fade); p.m.setMatrixAt(i, mx.compose(ps.set(o.x, o.y, o.z), qt.setFromEuler(eu.set(o.r, o.r*.7, 0)), sc.setScalar(s*(o.size || 1)))); p.m.setColorAt(i, col.set(o.c)); });
     p.m.instanceMatrix.needsUpdate = p.m.instanceColor.needsUpdate = true;
   }
   const cheer = (x, z) => { if(!reduce) for(let i = 0; i < 70; i++){ const a = Math.random()*6.28, v = 1 + Math.random()*3.4; add(paper, {x, y:2.6, z, vx:Math.cos(a)*v, vy:4 + Math.random()*5, vz:Math.sin(a)*v*.6 + 1, r:a, spin:4 + Math.random()*7, life:2.2 + Math.random(), fade:.5, c:PARTY[i % 6]}); } };
@@ -45,6 +45,7 @@ export function createCourier({THREE, scene, toon, ink, Batch, box, ball, M, C, 
     reset(){ shops.forEach(s => Object.assign(s, {open:0, done:false})); parcels.forEach(p => p.visible = true); sent = 0; now = null; show = 0; flying.visible = false; paper.list = []; sparks.list = []; },
     /* from: where the cat is. The parcel hops to the door, then the shutter goes up. */
     deliver(i, from){ parcels[sent++].visible = false; shops[i].done = true; now = {i, t:0, from}; },
+    spark(x, y, z, c){ if(!reduce) add(sparks, {x, y, z, vx:(Math.random() - .5)*5, vy:1.5 + Math.random()*3, vz:(Math.random() - .5)*5, r:0, spin:0, life:.35 + Math.random()*.25, fade:.3, size:.22, c}); },
     finale(x, z){ show = reduce ? 0 : 14; sky = [x, z]; burstT = .3; },
     update(dt, t, speed, onSound){
       load.rotation.z = reduce ? 0 : Math.sin(t*9)*.02*Math.min(1, speed/6); load.rotation.x = reduce ? 0 : Math.sin(t*6.3)*.025*Math.min(1, speed/6);

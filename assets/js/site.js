@@ -10,10 +10,10 @@ const SHOUT = {
 const PLACE = {gate:"The red gate", light:"The lighthouse", pier:"The pier", tower:"Hikari Tower", park:"The park", wheel:"The big wheel", base:"Timed deliveries", station:"the station"};
 const SHOPS = [...document.querySelectorAll(".project h3")].map(h => h.textContent);
 const VERB = {riding:"Get off", foot:"Ride", enter:"Go in", exit:"Go out"};
-let toastT, tipT;
+let toastT, tipT, drifted = false;
 function say(kind, v){
   const ride = document.getElementById("ride"), jump = document.getElementById("jump");
-  if(VERB[kind]){ const on = kind === "riding"; ride.firstElementChild.textContent = VERB[kind]; jump.textContent = on ? "Drift" : "Jump"; if(on) document.getElementById("tip").hidden = true; return; }
+  if(VERB[kind]){ const on = kind === "riding"; ride.firstElementChild.textContent = VERB[kind]; jump.textContent = on ? "Drift" : "Jump"; if(on && !drifted){ drifted = true; const tip = document.getElementById("tip"); tip.textContent = matchMedia("(pointer: coarse)").matches ? "Hold Drift in a corner, then let go for a boost." : "Hold Space in a corner to drift, then let go for a boost."; tip.hidden = false; clearTimeout(tipT); tipT = setTimeout(() => tip.hidden = true, 6000); } return; }
   const el = document.getElementById("toast"), s = SHOUT[kind]; el.textContent = typeof s === "function" ? s(v) : s; el.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove("on"), 1700);
 }
 function showJob(job){

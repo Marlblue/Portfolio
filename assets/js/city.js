@@ -96,12 +96,12 @@ export function buildCity(kit){
   });
   // harbour wall and a line of palms-to-be along the east shore
   for(let z = -70; z < 116; z += 13) tree(481 + r()*8, z, 1.2 + r()*.5); for(let x = 292; x < 470; x += 12) tree(x, 99 + r()*8, 1.2 + r()*.5);
-  group.add(T.build(toon, ink, {cast:false}), G.build(toon, null, {cast:false}), buildPanes(panes));
+  group.add(T.tiles(toon, ink, {cast:false}), G.tiles(toon, null, {cast:false}), buildPanes(panes));
 
   /* the wheel */
   const hub = new THREE.Group(), rim = new Batch(), cabins = []; hub.position.set(435, 14, (ZS[2] + ZS[3])/2);
   [-.9, .9].forEach(z => rim.add(new THREE.TorusGeometry(11.5, .16, 6, 48), C.white, M(0, 0, z))); cyl(rim, 0, 0, 0, .7, 3, C.red, Math.PI/2); for(let i = 0; i < 12; i++){ const a = i/12*Math.PI*2; [-.9, .9].forEach(z => rim.add(BOX, C.white, M(Math.cos(a)*5.75, Math.sin(a)*5.75, z, 0, 0, a, 11.5, .12, .12))); }
-  hub.add(rim.build(toon, ink, {cast:false})); for(let i = 0; i < 12; i++){ const q = new Batch(), c = [C.red, C.yellow, 0x2d6fe0, 0xf58ab0, 0x35b3a8, 0xf29a3a][i % 6]; box(q, 0, -1.9, 0, 1.5, .8, 1.4, c); box(q, 0, -.55, 0, 1.6, .16, 1.5, c); [[.65, .6], [-.65, .6], [.65, -.6], [-.65, -.6]].forEach(([x, z]) => box(q, x, -1.1, z, .1, .56, .1, C.white)); cyl(q, 0, -.45, 0, .06, .5, C.dark); const g = new THREE.Group(), a = i/12*Math.PI*2; g.add(q.build(toon, ink, {cast:false})); g.position.set(Math.cos(a)*11.5, Math.sin(a)*11.5, 0); hub.add(g); cabins.push(g); }
+  hub.userData.turns = true; hub.add(rim.build(toon, ink, {cast:false})); for(let i = 0; i < 12; i++){ const q = new Batch(), c = [C.red, C.yellow, 0x2d6fe0, 0xf58ab0, 0x35b3a8, 0xf29a3a][i % 6]; box(q, 0, -1.9, 0, 1.5, .8, 1.4, c); box(q, 0, -.55, 0, 1.6, .16, 1.5, c); [[.65, .6], [-.65, .6], [.65, -.6], [-.65, -.6]].forEach(([x, z]) => box(q, x, -1.1, z, .1, .56, .1, C.white)); cyl(q, 0, -.45, 0, .06, .5, C.dark); const g = new THREE.Group(), a = i/12*Math.PI*2; g.add(q.build(toon, ink, {cast:false})); g.position.set(Math.cos(a)*11.5, Math.sin(a)*11.5, 0); hub.add(g); cabins.push(g); }
   group.add(hub); return {turn(t){ hub.rotation.z = t*.09; cabins.forEach(g => g.rotation.z = -hub.rotation.z); }};
 }
 
@@ -161,6 +161,6 @@ export function buildRoom(kit, door, index){
   const HELLO = {bakery:"Fresh out of the oven!", florist:"Please don't eat the tulips.", books:"Quiet, please. Purring is fine.", fish:"I'm watching you, cat.", catcafe:"You work here now.", sento:"Cats in the bath? First time for everything.", home:"Oh! Shoes off, please. Never mind.", arcade:"High score is still mine.", konbini:"Welcome! Heating that up?", ramen:"Extra fish cake for you."};
   const p = makePerson(keeper); p.g.traverse(o => { o.receiveShadow = false; }); group.add(p.g); const spot = [X + stand[0], Z + stand[1], .5, .5, 4]; solid.push(spot); folk.push({...p, solid:spot, x:spot[0], y:0, z:spot[1], ry:0, say:say || HELLO[kind], tall:2.7, kind:"stand", o:index});
   if(kind === "catcafe" || kind === "home") for(let k = 0; k < (kind === "home" ? 1 : 3); k++){ const [a, q] = kind === "home" ? [2.4, 1.5] : [[-3.4, 1.6], [-3, -2], [4.4, 1.6]][k]; const c = makeCat([{or:0xfaf6f0, st:0xf29a3a, wh:0xffffff, collar:C.red}, {or:0x3b3d55, st:0x2a2c42, wh:0x565a78, collar:C.yellow}, {or:0x9aa3b8, st:0x737b98, wh:0xffffff, collar:0x2d6fe0}][(k + index) % 3]); c.cat.scale.setScalar(.92); group.add(c.cat); folk.push({g:c.cat, k:c, kind:"prowl", x:X + a, y:0, z:Z + q, a:X + a - 1.3, b:X + a + 1.3, dir:1, v:.9, say:["Nyaa.", "Nyaa."], tall:1.7, o:k*2, ry:0}); }
-  group.add(T.build(toon, ink, {cast:false}), G.build(toon, null, {cast:false}), buildPanes(panes));
+  group.add(T.tiles(toon, ink, {cast:false}), G.tiles(toon, null, {cast:false}), buildPanes(panes));
   return {group, x:X, z:Z, door};
 }

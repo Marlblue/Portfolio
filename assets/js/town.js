@@ -31,6 +31,7 @@ function facets(geo){
   }
   known.set(geo, f = {p, n, meet}); return f;
 }
+const TILES = [];
 class Batch{
   constructor(faces = new Map()){ this.faces = faces; this.p = []; this.n = []; this.c = []; this.o = []; this.s = []; this.sway = 0; this.grow = false; }
   add(geo, color, m){
@@ -51,21 +52,32 @@ class Batch{
     for(let i = 0; i < n; i += 3) S.push(this.grow ? this.sway*(P[base + i + 1] - lo)/(hi - lo || 1) : this.sway); // how far the wind moves it
     return this;
   }
+  /* The town is far bigger than any one view. Cut into tiles, whatever is off screen costs nothing. */
+  tiles(mat, ink, opts, size = 56){
+    const cells = new Map(), n = this.p.length/9, group = new THREE.Group(), P = this.p;
+    for(let i = 0; i < n; i++){ const k = i*9, key = Math.floor((P[k] + P[k + 3] + P[k + 6])/3/size)*4096 + Math.floor((P[k + 2] + P[k + 5] + P[k + 8])/3/size); let l = cells.get(key); if(!l) cells.set(key, l = []); l.push(i); }
+    for(const list of cells.values()){
+      const part = new Batch(null); for(const [k, w] of [["p", 9], ["n", 9], ["c", 9], ["o", 9], ["s", 3]]){ const from = this[k], to = new Float32Array(list.length*w); for(let a = 0, q = 0; a < list.length; a++) for(let j = list[a]*w, e = j + w; j < e; j++) to[q++] = from[j]; part[k] = to; }
+      const m = part.build(mat, ink, opts); m.matrixAutoUpdate = false; group.add(m); if(ink) TILES.push(m);
+    }
+    return group;
+  }
   build(mat, ink, {cast = true, receive = true} = {}){
     const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(this.p, 3));
-    g.setAttribute("normal", new THREE.Float32BufferAttribute(this.n, 3));
-    g.setAttribute("color", new THREE.Float32BufferAttribute(this.c, 3));
-    g.setAttribute("sway", new THREE.Float32BufferAttribute(this.s, 1));
-    g.setAttribute("onormal", new THREE.Float32BufferAttribute(this.o, 3));
+    g.setAttribute("position", new THREE.BufferAttribute(this.p instanceof Float32Array ? this.p : new Float32Array(this.p), 3));
+    g.setAttribute("normal", new THREE.BufferAttribute(this.n instanceof Float32Array ? this.n : new Float32Array(this.n), 3));
+    g.setAttribute("color", new THREE.BufferAttribute(this.c instanceof Float32Array ? this.c : new Float32Array(this.c), 3));
+    g.setAttribute("sway", new THREE.BufferAttribute(this.s instanceof Float32Array ? this.s : new Float32Array(this.s), 1));
+    g.setAttribute("onormal", new THREE.BufferAttribute(this.o instanceof Float32Array ? this.o : new Float32Array(this.o), 3));
+    g.computeBoundingSphere(); g.boundingSphere.radius += .5; // room for the outline and the wind
     const mesh = new THREE.Mesh(g, mat); mesh.castShadow = cast; mesh.receiveShadow = receive;
-    if(ink){ const line = new THREE.Mesh(g, ink); line.frustumCulled = false; mesh.add(line); }
+    if(ink){ const line = new THREE.Mesh(g, ink); mesh.add(line); }
     return mesh;
   }
 }
 const M = (x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) =>
   new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz));
-const BOX = new THREE.BoxGeometry(1, 1, 1), BALL = new THREE.IcosahedronGeometry(1, 3), CYL = new THREE.CylinderGeometry(1, 1, 1, 14), CONE = new THREE.ConeGeometry(1, 1, 14);
+const BOX = new THREE.BoxGeometry(1, 1, 1), BALL = new THREE.IcosahedronGeometry(1, 3), BALL_S = new THREE.IcosahedronGeometry(1, 2), BALL_XS = new THREE.IcosahedronGeometry(1, 1), CYL = new THREE.CylinderGeometry(1, 1, 1, 14), CONE = new THREE.ConeGeometry(1, 1, 14);
 const GABLE = (() => { const s = new THREE.Shape(); s.moveTo(-.5, 0); s.lineTo(.5, 0); s.lineTo(0, 1); s.closePath(); const g = new THREE.ExtrudeGeometry(s, {depth:1, bevelEnabled:false}); g.translate(0, 0, -.5); return g; })();
 const WEDGE = (() => { const s = new THREE.Shape(); s.moveTo(-.5, 0); s.lineTo(.5, 0); s.lineTo(.5, 1); s.closePath(); const g = new THREE.ExtrudeGeometry(s, {depth:1, bevelEnabled:false}); g.translate(0, 0, -.5); return g; })();
 // y is always the underside of the part
@@ -85,7 +97,7 @@ function proud(faces, x, y, z, w, h, d, c){
 }
 const box = (b, x, y, z, w, h, d, c, ry = 0, rx = 0, rz = 0) => b.add(BOX, c, ry || rx || rz ? M(x, y + h/2, z, rx, ry, rz, w, h, d) : proud(b.faces, x, y, z, w, h, d, c));
 const cyl = (b, x, y, z, r, h, c, rx = 0, rz = 0) => b.add(CYL, c, M(x, y + (rx || rz ? 0 : h/2), z, rx, 0, rz, r, h, r));
-const ball = (b, x, y, z, r, c, sy = 1, sx = 1, sz = 1) => b.add(BALL, c, M(x, y, z, 0, 0, 0, r*sx, r*sy, r*sz));
+const ball = (b, x, y, z, r, c, sy = 1, sx = 1, sz = 1) => b.add(r < .13 ? BALL_XS : r < .3 ? BALL_S : BALL, c, M(x, y, z, 0, 0, 0, r*sx, r*sy, r*sz));
 // roof with the ridge along x (or along z when turned)
 const roof = (b, x, y, z, w, h, d, c, alongZ) => b.add(GABLE, c, alongZ ? M(x, y, z, 0, 0, 0, w, h, d) : M(x, y, z, 0, Math.PI/2, 0, d, h, w));
 
@@ -508,7 +520,7 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
   }
 
   await breathe();
-  scene.add(T.build(toon, ink)); scene.add(G.build(toon, null, {cast:false}));
+  scene.add(T.tiles(toon, ink)); scene.add(G.tiles(toon, null, {cast:false}));
 
   await breathe();
   /* glass: sky by day, lit rooms by night, switching on one at a time */
@@ -569,7 +581,7 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
     built = true;
     const keep = [T, G, panes, signs, lampAt];
     const fresh = () => { T = new Batch(); G = new Batch(T.faces); panes = []; signs = new THREE.Group(); lampAt = []; };
-    const finish = to => { to.add(T.build(toon, ink, {cast:false}), G.build(toon, null, {cast:false}), signs, buildPanes(panes)); lampAt.forEach(([x, y, z, q]) => addGlow(wx(x), y, wz(z), q)); };
+    const finish = to => { to.add(T.tiles(toon, ink, {cast:false}), G.tiles(toon, null, {cast:false}), signs, buildPanes(panes)); lampAt.forEach(([x, y, z, q]) => addGlow(wx(x), y, wz(z), q)); };
     const door2 = (x, z) => { box(T, x, .1, z, 1.5, 2.4, .16, C.wood); pane(x, 1.4, z + .1, 1, 1.6); };
 
     /* across the street: built facing +z like everything else, then turned round */
@@ -643,7 +655,7 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
     fish.forEach(f => { if(f.userData.y === null) f.userData.y = Math.max(surface(f.userData.x, f.userData.z), SEA) + .9; });
     city = buildCity({THREE, Batch, box, cyl, ball, M, BOX, CYL, CONE, C, rng, sign, solid, leaves, toon, ink, buildPanes, addGlow, group:cityGroup, doors});
     courier = createCourier({THREE, scene, toon, ink, Batch, box, ball, M, C, F, doors, shopX:SHOP_X, back:body, addGlow, reduce, lerp, clamp});
-    rides = createRides({courier, onDeliver:n => onSay("parcel", n), onFinish:allDone, THREE, scene, toon, ink, Batch, box, cyl, ball, M, CYL, CONE, C, SEA, solid, surface, shore, me, folk, reduce, sound:onSound, spray, say:onSay, knockCat, clamp, lerp, shops:SHOP_X.map((x, i) => ({x, z:.5, key:i, name:projects[i].name}))});
+    rides = createRides({addGlow, courier, onDeliver:n => onSay("parcel", n), onFinish:allDone, THREE, scene, toon, ink, Batch, box, cyl, ball, M, CYL, CONE, C, SEA, solid, surface, shore, me, folk, reduce, sound:onSound, spray, say:onSay, knockCat, clamp, lerp, shops:SHOP_X.map((x, i) => ({x, z:.5, key:i, name:projects[i].name}))});
 
   }
 
@@ -769,6 +781,7 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
       if(f.fall) continue; // rides.js has them
       const far = Math.hypot(f.x - camera.position.x, f.z - camera.position.z); f.g.visible = far < (f.g.visible ? 80 : 75);
       if(!f.g.visible && f.kind !== "bike") continue;
+      { const near = far < (playing ? 38 : 70); if(f.inked !== near){ f.inked = near; f.lines ||= (l => { f.g.traverse(o => { if(o.material === ink) l.push(o); }); return l; })([]); f.lines.forEach(l => l.visible = near); } }
       const d = playing && !me.ride && !me.down ? Math.hypot(f.x - me.x, f.z - me.z, (f.y - me.y)*.6) : 99, close = f.close = d < (f.close ? 3.1 : 2.6); // a little slack, so nobody dithers at the edge
       if(d < best){ best = d; who = f; }
       if(f.a !== undefined){
@@ -928,18 +941,20 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
     me.on = null; for(const m of close){ const [x, z, w, d, h] = m.box; if(h > me.floor && me.y >= h - .33 && Math.abs(me.x - x) < w/2 + RAD && Math.abs(me.z - z) < d/2 + RAD){ me.floor = h; me.swim = false; me.on = m.v; } }
   }
   // pull the camera in when a building, a treetop or a hill would come between it and the cat
+  let tallNear = [], crownNear = []; // only what stands around the cat, gathered once a frame
+  const around = () => { const R = 13; tallNear = solid.filter(s => s[4] >= 3.5 && s[2] > 3 && Math.abs(me.x - s[0]) < s[2]/2 + R && Math.abs(me.z - s[1]) < s[3]/2 + R); crownNear = leaves.filter(l => Math.abs(me.x - l[0]) < l[3] + R && Math.abs(me.z - l[2]) < l[3] + R); };
   const shaded = (x, z) => shades.some(([a, w, b]) => Math.abs(x - a) < w/2 + .35 && z > b - .25 && z < b + 1.75);
   const blocked = (x, y, z) => me.inside ? Math.abs(x - me.inside.x) > ROOM.w/2 - .35 || Math.abs(z - me.inside.z) > ROOM.d/2 - .35 || y > ROOM.h - .3 : y < Math.max(surface(x, z), SEA) + .35
     || y > 2.25 && y < 3.8 && shaded(x, z)
-    || solid.some(([a, b, w, d, h]) => h >= 3.5 && w > 3 && y < h + .6 && Math.abs(x - a) < w/2 + .45 && Math.abs(z - b) < d/2 + .45)
-    || leaves.some(([a, b, c, r]) => (x - a)**2 + (y - b)**2 + (z - c)**2 < r*r);
+    || tallNear.some(([a, b, w, d, h]) => y < h + .6 && Math.abs(x - a) < w/2 + .45 && Math.abs(z - b) < d/2 + .45)
+    || crownNear.some(([a, b, c, r]) => (x - a)**2 + (y - b)**2 + (z - c)**2 < r*r);
 
   const site = document.getElementById("site");
   let score = 0, near = -1;
   const HOME = {x:-14, y:0, z:1.2, vx:0, vz:0, vy:0, floor:0, ground:true, swim:false, face:0, aim:0, yaw:0, yawT:0, pitch:.3, dist:6.4, want:6.4, clear:0, lift:0, look:0, lookT:0, down:0, safe:0, roll:0, tx:0, tz:0, show:null, on:null, inside:null};
   const home = document.getElementById("home"); home.addEventListener("click", () => { rides?.leave(true); leaveRoom(); Object.assign(me, HOME); home.hidden = true; document.getElementById("playClose").focus(); });
   function play(on){
-    if(on && !built) openWorld();
+    if(on && !built){ openWorld(); settleWorld(); }
     playing = on; setEco(eco.level); eco.t = -2; farHills.visible = parked.visible = !on; home.hidden = true; playT = 6;
     sea.position.set(60, SEA, -181); sea.scale.y = on ? 3 : 1;
     const sc = sun.shadow.camera, e = on ? 42 : 26; sc.left = -e; sc.right = e; sc.top = on ? 42 : 20; sc.bottom = on ? -42 : -16; sc.far = on ? 160 : 110; sc.updateProjectionMatrix(); canvas.style.cursor = ""; fish.forEach(f => f.visible = on); across.visible = ring.visible = on; clouds.forEach(c => c.m.visible = !on); site.hidden = true; near = -1; ptr.down = false; for(const k in keys) keys[k] = false;
@@ -953,7 +968,12 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
   /* the round is done: night falls, and the camera turns to the fireworks over the station */
   let hold = 0, moonlit = false, cutT = 0;
   function allDone(){ moonlit = true; hold = 2.6; me.vx = me.vz = 0; courier.finale(STATION_X, -48); me.meow = 2; onSound("meow"); onSay("end"); }
-  let tock = false, raf = 0, jobT = 0, playT = 0, trainDue = false, tod = 0, catGoal = 0, snap = true, last = performance.now(), clock = 0;
+  /* things that never move need no arithmetic every frame; small signs are dropped once they are specks */
+  const specks = [];
+  const freeze = o => { if(!o || o.userData.still || o.userData.turns) return; o.updateMatrixWorld(true); o.updateMatrixWorld = () => {}; o.userData.still = true; };
+  const letters = g => g.children.forEach(m => { if(m.isMesh && m.material.map && !m.userData.seen){ m.geometry.computeBoundingSphere(); m.userData.seen = Math.max(38, m.geometry.boundingSphere.radius*60); specks.push(m); } });
+  function settleWorld(){ [...across.children, ...cityGroup.children].forEach(o => { if(o !== cityGroup) freeze(o); }); across.children.forEach(letters); letters(cityGroup); }
+  let tileT = 0, tock = false, raf = 0, jobT = 0, playT = 0, trainDue = false, tod = 0, catGoal = 0, snap = true, last = performance.now(), clock = 0;
   const mixRaw = (out, k, i, f) => { A.setHex(DAY[i][k], THREE.LinearSRGBColorSpace); B.setHex(DAY[i + 1][k], THREE.LinearSRGBColorSpace); out.copy(A).lerp(B, f); };
   const mixLit = (out, k, i, f) => { A.setHex(DAY[i][k]); B.setHex(DAY[i + 1][k]); out.copy(A).lerp(B, f); };
 
@@ -1012,7 +1032,7 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
       const c = Math.cos(me.yaw), n = Math.sin(me.yaw), ch = Math.cos(me.pitch), sh = Math.sin(me.pitch), going = Math.hypot(me.vx, me.vz), full = (me.inside ? 5 : narrow ? 7.4 : 6.4) + (me.ride ? 1.4 + going*.07 : 0) + (me.ride?.spec.r > .8 ? 1.6 : 0);
       // the camera trails a touch behind a change of speed instead of being bolted on
       me.tx = lerp(me.tx, me.vx*.055, ease(4)); me.tz = lerp(me.tz, me.vz*.055, ease(4)); const X = me.x - me.tx, Z = me.z - me.tz;
-      const hit = d => blocked(X - c*ch*d, me.y + 1.1 + sh*d, Z + n*ch*d); let d = .3; while(d < full && !hit(d)) d += .2;
+      around(); const hit = d => blocked(X - c*ch*d, me.y + 1.1 + sh*d, Z + n*ch*d); let d = .3; while(d < full && !hit(d)) d += .2;
       if(d < full){ let lo = d - .2, hi = d; for(let k = 0; k < 5; k++){ const mid = (lo + hi)/2; hit(mid) ? hi = mid : lo = mid; } d = Math.max(.3, lo); } else d = full;
       // come in at once, go out only when it has stayed clear for a moment, or it pumps in and out past every tree
       if(d < me.want - .02){ me.want = lerp(me.want, d, ease(16)); me.clear = .35; } else if((me.clear -= dt) < 0) me.want = lerp(me.want, d, ease(2.6));
@@ -1043,7 +1063,7 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
     mixRaw(cu.cl.value, "cl", k, q); mixRaw(cu.cs.value, "cs", k, q); mixRaw(su.sea.value, "sea", k, q); mixRaw(su.glint.value, "glint", k, q); mixRaw(su.fogc.value, "low", k, q);
     mixLit(sun.color, "sun", k, q); mixLit(amb.color, "amb", k, q); mixLit(scene.fog.color, "fog", k, q);
     sun.intensity = lerp(DAY[k].si, DAY[k + 1].si, q); amb.intensity = lerp(DAY[k].ai, DAY[k + 1].ai, q);
-    U.night.value = smooth(1.7, 2.9, tod); U.time.value = ink.uniforms.time.value = t; glowMat.opacity = smooth(1.6, 2.6, tod)*(playing ? .45 : 1);
+    U.night.value = smooth(1.7, 2.9, tod); U.time.value = ink.uniforms.time.value = t; glowMat.opacity = smooth(1.6, 2.6, tod)*(playing ? .45 : 1); glowMat.visible = glowMat.opacity > .01;
 
     /* camera */
     ptr.sx = playing ? 0 : lerp(ptr.sx, reduce ? 0 : ptr.x, .05); ptr.sy = playing ? 0 : lerp(ptr.sy, reduce ? 0 : ptr.y, .05);
@@ -1109,6 +1129,9 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
     const near01 = (x, z, r) => clamp(1 - Math.hypot(x - L.x, z - (playing ? me.z : 0))/r, 0, 1);
     onEnv({tod, sea:playing ? clamp(1 - shore(me.x, me.z)/38, 0, 1) : 1 - smooth(4, 40, L.x)*.9, bell:trainDue ? near01(CX, -8, 60) : 0, rail:express.visible ? near01(express.position.x, TRACK_Z, 42) : 0, motor:sat ? .25 + .75*Math.min(1, Math.abs(sat.f || 0)/sat.spec.top) : 0, deep:sat && sat.kind !== "scooter"});
 
+    // outlines thinner than a hair on the horizon are not worth drawing twice
+    if((tileT = (tileT + 1) % 8) === 0) for(const m of TILES){ const b = m.geometry.boundingSphere, d = Math.hypot(b.center.x - camera.position.x, b.center.z - camera.position.z) - b.radius; m.children[0].visible = d < (playing ? 95 : 220); }
+    if(tileT === 4) for(const m of specks) m.visible = !playing || Math.hypot(m.position.x - camera.position.x, m.position.z - camera.position.z) < m.userData.seen;
     renderer.render(scene, camera);
   }
   /* Before anyone sees it: compile the shaders off the main thread, then send the town to the graphics card piece by piece. */
