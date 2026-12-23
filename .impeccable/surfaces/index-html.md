@@ -11,14 +11,12 @@ Scope: single-page home mockup. Mode: Experience. Audience: tech recruiters skim
 
 ## Direction contract
 
-THESIS: The portfolio is a lifeguard station: the name is the flag, the work is "between the flags". It refuses the dark-mode-plus-neon dev portfolio and the split hero.
+PIN: the user asked for a portfolio that feels like being inside a Japanese anime world (2026-12-23). Original setting and characters only; no existing anime IP.
 
-OWN-WORLD: Flag yellow #F2C230 owns whole regions, flag red #D7261E carries the giant type and pressed states, tar black ink, sun-bleached bone for reading areas, one deep sea teal for water. Stencil tower numerals, rescue-board fiberglass, a chalk conditions board with ghost cells for unlit characters.
+THESIS: The portfolio is one summer day in a seaside town. Scrolling walks down the street from noon to night.
 
-STORY: Visitor sees who (Hilmy, full-stack), plays with the rescue board, reads the conditions board (open to work, stack), scans projects with cursor-following previews, and contacts in one click.
+OWN-WORLD: Cel shading with navy ink outlines, violet-blue shadows, tall painted cumulus, power lines, a level crossing and a green local train. White lettering with an ink edge, like fansubs. Sunflower yellow marks the main action. Dela Gothic One and Zen Maru Gothic.
 
-FIRST VIEWPORT: Diagonal flag split yellow/red full-bleed. HILMY / HAFIZH set across full width in condensed display, ~22vw. Red/yellow rescue board in WebGL floating centre, tilting to the mouse, draggable spin. Conditions board bottom-left; magnetic "Radio me" email button bottom-right.
+STORY: Name in the noon sky, about by the sea wall, six projects as six buildings (school, cafe, restaurant, machine shop, pharmacy, merch shop) through sunset, contact at the station at night.
 
-FORM: Grounded candidate 4 of 7 (Lifeguard Station), seed:2eacb9ef2d69e498. Signature interaction: the 3D rescue board; Play mode turns it into a rideable board on a swell. Motion grammar: smooth scroll, line reveals, exponential ease-out.
-
-FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
+SIGNATURE: An orange cat walks along with the scroll. Play mode hands over the cat to find 20 taiyaki in an open island: no invisible walls (user request), swim past the shore, button back to town.

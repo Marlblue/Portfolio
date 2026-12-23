@@ -1,0 +1,135 @@
+@font-face{font-family:"Dela Gothic";font-display:swap;src:url(../fonts/dela-gothic-latin.woff2) format("woff2");unicode-range:U+0000-00FF,U+2000-206F}
+@font-face{font-family:"Dela Gothic";font-display:swap;src:url(../fonts/dela-gothic-signs.woff2) format("woff2");unicode-range:U+3000-30FF,U+4E00-9FFF}
+@font-face{font-family:"Zen Maru";font-weight:500;font-display:swap;src:url(../fonts/zen-maru-500.woff2) format("woff2")}
+@font-face{font-family:"Zen Maru";font-weight:700;font-display:swap;src:url(../fonts/zen-maru-700.woff2) format("woff2")}
+@font-face{font-family:"Zen Maru";font-weight:900;font-display:swap;src:url(../fonts/zen-maru-900.woff2) format("woff2")}
+
+:root{
+  --ink:#18204a;
+  --ink-soft:#434b78;
+  --paper:#fff;
+  --sky:#1766d6;
+  --signal:#d8321f;
+  --sun:#ffc928;
+  --display:"Dela Gothic",sans-serif;
+  --body:"Zen Maru",sans-serif;
+  --ease:cubic-bezier(.16,1,.3,1);
+  --pad:clamp(1.1rem,4vw,4rem);
+  --line:2.5px solid var(--ink);
+}
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scrollbar-color:var(--ink) #bfe4fb}
+html.lenis,html.lenis body{height:auto}
+.lenis.lenis-smooth{scroll-behavior:auto!important}
+.lenis.lenis-stopped{overflow:hidden}
+body{margin:0;background:linear-gradient(#1766d6,#55b0f3 60%,#cdf0ff) fixed;color:var(--ink);font:500 1.0625rem/1.6 var(--body);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+::selection{background:var(--sun);color:var(--ink)}
+a{color:inherit;text-underline-offset:.22em;text-decoration-thickness:2px}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+:focus-visible{outline:3px solid var(--sun);outline-offset:3px;box-shadow:0 0 0 3px var(--ink)}
+h1,h2,h3,p{margin:0}
+svg{display:block;flex:none}
+
+/* the town sits behind everything; content lets clicks fall through to it */
+.world{position:fixed;inset:0;width:100%;height:100%;display:block;opacity:0;transition:opacity .9s var(--ease)}
+.ready .world{opacity:1}
+main{position:relative;z-index:1;pointer-events:none}
+main a,main button{pointer-events:auto}
+
+/* white with an ink edge, the way fansubs are set: readable on any sky */
+.sub{color:#fff;-webkit-text-stroke:.2em var(--ink);paint-order:stroke fill;stroke-linejoin:round}
+.sub.big{-webkit-text-stroke-width:.13em}
+
+/* nav */
+.nav{position:fixed;inset:0 0 auto;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:.75rem;padding:1rem var(--pad);pointer-events:none}
+.nav>*{pointer-events:auto}
+.chip{display:flex;align-items:center;background:var(--paper);border:var(--line);border-radius:12px;height:46px;overflow:hidden}
+.mark{font:400 1.15rem/1 var(--display);text-decoration:none;padding:0 .9rem}
+.chip ul{display:flex;list-style:none;margin:0;padding:0;height:100%}
+.chip li{height:100%}
+.chip ul a,.chip button,.chip>a:not(.mark){display:flex;align-items:center;gap:.5rem;height:100%;padding:0 1rem;font-weight:700;font-size:.98rem;text-decoration:none;transition:background .25s,color .25s}
+.chip a:hover,.chip button:hover{background:var(--sun)}
+.chip :focus-visible{outline-offset:-5px;outline-color:var(--sky);box-shadow:none}
+.nav-right{display:flex;gap:.6rem}
+.lang button{padding:0 .7rem}
+.lang button[aria-pressed=true]{background:var(--ink);color:#fff}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:.6rem;min-height:52px;padding:.6rem 1.35rem;border:var(--line);border-radius:12px;background:var(--paper);font-weight:900;font-size:1.05rem;line-height:1.2;text-decoration:none;transition:background .25s,color .25s,transform .4s var(--ease)}
+.btn.go{background:var(--sun)}
+.btn:hover{background:var(--ink);color:#fff;transform:translateY(-2px)}
+.btn:active{transform:translateY(1px)}
+
+/* sections */
+.hero{height:100svh;min-height:560px;padding:0 var(--pad) clamp(1.5rem,5vh,3.5rem);display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start}
+.name{font:400 min(17vw,24vh)/.98 var(--display);text-transform:uppercase;margin-bottom:auto;padding-top:13vh}
+.name span{display:block}
+.ready .name{opacity:0}
+.role{font:400 clamp(1.5rem,2.7vw,2.5rem)/1.15 var(--display)}
+.actions{display:flex;flex-wrap:wrap;gap:.75rem;margin-top:1.1rem}
+
+.about{min-height:130svh;padding:0 var(--pad);display:flex;flex-direction:column;justify-content:center}
+.statement{max-width:19ch;font:400 clamp(2rem,5vw,4.75rem)/1.16 var(--display);letter-spacing:-.015em;text-wrap:balance}
+.statement em{font-style:normal;color:var(--sun)}
+.about .more{max-width:36ch;margin-top:1.75rem;font-weight:900;font-size:clamp(1.15rem,1.6vw,1.45rem);line-height:1.5}
+
+.projects{list-style:none;margin:0;padding:0}
+.project{min-height:105svh;padding:0 var(--pad);display:flex;align-items:center}
+/* a subtitle, not a box: it stays put while the town moves, and shows only at its own building */
+.card{max-width:34rem}
+.card h3{font:400 clamp(1.7rem,2.9vw,2.8rem)/1.1 var(--display);letter-spacing:-.01em;text-wrap:balance}
+.card p{margin:.6rem 0 1rem;font-weight:900;font-size:clamp(1.1rem,1.35vw,1.3rem);line-height:1.4;text-wrap:balance}
+.ready .card{position:fixed;left:var(--pad);bottom:clamp(1.5rem,5vh,3.25rem);opacity:0;translate:0 10px;pointer-events:none;transition:opacity .22s,translate .5s var(--ease)}
+.ready .card.on{opacity:1;translate:0 0;transition-delay:.08s}
+.ready .card a{pointer-events:none}
+.ready .card.on a{pointer-events:auto}
+
+.contact{min-height:100svh;padding:16vh var(--pad) 1.4rem;display:flex;flex-direction:column;align-items:flex-start}
+.contact h2{font:400 clamp(2.9rem,9vw,8.5rem)/1.04 var(--display);letter-spacing:-.02em}
+.contact h2 span{display:block}
+.contact .actions{margin-top:2.6rem}
+.contact .btn{font-size:clamp(1rem,1.5vw,1.25rem)}
+footer{margin-top:auto;align-self:stretch;display:flex;flex-wrap:wrap;justify-content:space-between;gap:.5rem 1.5rem;font-weight:700;padding-top:3rem}
+footer>*{background:var(--ink);color:#fff;border-radius:8px;padding:.25rem .7rem;text-decoration:none}
+footer a:hover{background:var(--sun);color:var(--ink)}
+
+/* the cat talks */
+.meow{position:fixed;left:0;top:0;z-index:5;background:#fff;border:var(--line);border-radius:14px;padding:.25rem .8rem;font-weight:900;pointer-events:none;opacity:0;transition:opacity .2s;white-space:nowrap}
+.meow.on{opacity:1}
+.talk{z-index:31;max-width:min(300px,calc(100vw - 1.5rem));width:max-content;white-space:normal;text-wrap:balance;text-align:center;line-height:1.35;padding:.45rem .9rem;font-weight:700}
+.sound .waves{display:none}
+.sound[aria-pressed=true] .waves{display:block}
+.sound[aria-pressed=true] .mute{display:none}
+.hud-right{display:flex;gap:.6rem}
+.hud-right .chip{pointer-events:auto}
+
+/* play */
+.play{position:fixed;inset:0;z-index:30;pointer-events:none;display:none}
+.playing .play{display:block}
+.playing main,.playing .nav{visibility:hidden}
+.playing .world{cursor:pointer;touch-action:none}
+.hud{display:flex;justify-content:space-between;align-items:center;padding:1rem var(--pad)}
+.hud .btn{pointer-events:auto;min-height:46px}
+.score{padding:0 1rem;gap:.6rem;font-weight:900;font-variant-numeric:tabular-nums}
+.tip{position:absolute;left:50%;bottom:2rem;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 2rem);background:var(--paper);border:var(--line);border-radius:12px;padding:.6rem 1.1rem;font-weight:700;text-align:center}
+.tip[hidden],.site[hidden]{display:none}
+.site{position:absolute;left:50%;top:1rem;transform:translateX(-50%);min-height:46px;pointer-events:auto}
+.site:hover{transform:translateX(-50%)}
+.site kbd{font:700 .8rem/1 var(--body);border:2px solid currentColor;border-radius:6px;padding:.25rem .4rem}
+.jump{display:none;position:absolute;right:var(--pad);bottom:6.5rem;width:92px;height:92px;border-radius:50%;padding:0;pointer-events:auto;touch-action:none;user-select:none}
+@media (pointer:coarse){.jump{display:inline-flex}.site kbd{display:none}}
+
+@media (max-width:860px){
+  .site{top:4.6rem}
+  .links{display:none}
+  .nav{padding-block:.75rem}
+  .play-open span{display:none}
+  .name{font-size:17.5vw;padding-top:6rem}
+  .project{min-height:100svh}
+  .ready .card{right:var(--pad);bottom:clamp(1.5rem,7svh,4rem)}
+  .chip .sound,.chip .play-open,.nav-right .chip>a{padding:0 .72rem}
+  .nav-right{gap:.45rem}
+  .lang button{padding:0 .55rem}
+  .contact .btn{overflow-wrap:anywhere}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

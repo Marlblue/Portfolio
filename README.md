@@ -2,7 +2,15 @@
 
 Personal portfolio of Hilmy Hafizh, website developer.
 
-Currently a single-page mockup: `index.html` with self-hosted fonts in `assets/fonts` and project screenshots in `assets/work`. Three.js, GSAP and Lenis load from CDNs.
+A single static page set in a small cel-shaded seaside town. Scrolling walks through it from noon to night, and each project is a building.
+
+- `index.html`: the content
+- `assets/css/site.css`: page styles
+- `assets/js/site.js`: language switch, scrolling, play mode controls
+- `assets/js/sound.js`: all sound, synthesised, off by default
+- `assets/js/town.js`: the 3D town, drawn in code with Three.js, plus the free-roam cat
+
+Three.js and Lenis load from CDNs. Fonts are self-hosted. If WebGL is missing, the page falls back to plain text on a sky.
 
 ## Run locally
 

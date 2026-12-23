@@ -1,0 +1,951 @@
+/* A small seaside town, drawn entirely in code.
+   x runs along the street, +z comes towards the camera, y is up.
+   The camera travels along x as the page scrolls, and the day passes with it. */
+import * as THREE from "three";
+
+const DISPLAY = '"Dela Gothic", sans-serif';
+const SHOP_X = [24, 40, 56, 72, 88, 104];
+const STATION_X = 126;
+const TRACK_Z = -11;
+
+/* ---------- small helpers ---------- */
+function rng(seed){ return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const lerp = (a, b, t) => a + (b - a) * t;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const raw = hex => new THREE.Color().setHex(hex, THREE.LinearSRGBColorSpace); // sRGB numbers for shaders that write sRGB directly
+
+/* ---------- batches: many simple parts, one draw call, plus an ink outline ---------- */
+class Batch{
+  constructor(){ this.p = []; this.n = []; this.c = []; this.o = []; this.s = []; this.sway = 0; this.grow = false; }
+  add(geo, color, m){
+    const g = geo.index ? geo.toNonIndexed() : geo.clone();
+    if(m) g.applyMatrix4(m);
+    const p = g.attributes.position.array, n = g.attributes.normal.array, col = new THREE.Color(color);
+    // outline normals: average the distinct face normals that meet at a point, so corners stay closed
+    const at = new Map();
+    for(let i = 0; i < p.length; i += 3){
+      const k = `${p[i].toFixed(3)},${p[i+1].toFixed(3)},${p[i+2].toFixed(3)}`;
+      let l = at.get(k); if(!l) at.set(k, l = []);
+      if(!l.some(v => v[0]*n[i] + v[1]*n[i+1] + v[2]*n[i+2] > .98)) l.push([n[i], n[i+1], n[i+2]]);
+    }
+    let lo = Infinity, hi = -Infinity; if(this.grow) for(let i = 1; i < p.length; i += 3){ lo = Math.min(lo, p[i]); hi = Math.max(hi, p[i]); }
+    for(let i = 0; i < p.length; i += 3){
+      this.s.push(this.grow ? this.sway*(p[i+1] - lo)/(hi - lo || 1) : this.sway); // how far the wind moves it
+      const l = at.get(`${p[i].toFixed(3)},${p[i+1].toFixed(3)},${p[i+2].toFixed(3)}`);
+      let x = 0, y = 0, z = 0; for(const v of l){ x += v[0]; y += v[1]; z += v[2]; }
+      const d = Math.hypot(x, y, z) || 1;
+      this.p.push(p[i], p[i+1], p[i+2]); this.n.push(n[i], n[i+1], n[i+2]);
+      this.c.push(col.r, col.g, col.b); this.o.push(x/d, y/d, z/d);
+    }
+    return this;
+  }
+  build(mat, ink, {cast = true, receive = true} = {}){
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(this.p, 3));
+    g.setAttribute("normal", new THREE.Float32BufferAttribute(this.n, 3));
+    g.setAttribute("color", new THREE.Float32BufferAttribute(this.c, 3));
+    g.setAttribute("sway", new THREE.Float32BufferAttribute(this.s, 1));
+    g.setAttribute("onormal", new THREE.Float32BufferAttribute(this.o, 3));
+    const mesh = new THREE.Mesh(g, mat); mesh.castShadow = cast; mesh.receiveShadow = receive;
+    if(ink){ const line = new THREE.Mesh(g, ink); line.frustumCulled = false; mesh.add(line); }
+    return mesh;
+  }
+}
+const M = (x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) =>
+  new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz));
+const BOX = new THREE.BoxGeometry(1, 1, 1), BALL = new THREE.IcosahedronGeometry(1, 3), CYL = new THREE.CylinderGeometry(1, 1, 1, 14), CONE = new THREE.ConeGeometry(1, 1, 14);
+const GABLE = (() => { const s = new THREE.Shape(); s.moveTo(-.5, 0); s.lineTo(.5, 0); s.lineTo(0, 1); s.closePath(); const g = new THREE.ExtrudeGeometry(s, {depth:1, bevelEnabled:false}); g.translate(0, 0, -.5); return g; })();
+// y is always the underside of the part
+const box = (b, x, y, z, w, h, d, c, ry = 0, rx = 0, rz = 0) => b.add(BOX, c, M(x, y + h/2, z, rx, ry, rz, w, h, d));
+const cyl = (b, x, y, z, r, h, c, rx = 0, rz = 0) => b.add(CYL, c, M(x, y + (rx || rz ? 0 : h/2), z, rx, 0, rz, r, h, r));
+const ball = (b, x, y, z, r, c, sy = 1, sx = 1, sz = 1) => b.add(BALL, c, M(x, y, z, 0, 0, 0, r*sx, r*sy, r*sz));
+// roof with the ridge along x (or along z when turned)
+const roof = (b, x, y, z, w, h, d, c, alongZ) => b.add(GABLE, c, alongZ ? M(x, y, z, 0, 0, 0, w, h, d) : M(x, y, z, 0, Math.PI/2, 0, d, h, w));
+
+/* ---------- the day, from noon to night ---------- */
+const DAY = [
+  {top:0x0f5bd0, mid:0x3f9cf0, low:0xc4ecff, cl:0xffffff, cs:0x8fbdf0, sea:0x1f7fd0, glint:0xffffff, sun:0xfff4dc, si:2.15, amb:0x8ea6ff, ai:1.75, fog:0xa9dcfb, glow:0xffffff},
+  {top:0x2a69c4, mid:0x8fb8e0, low:0xffdf9c, cl:0xfff3d6, cs:0xd79a8e, sea:0x3a7dbb, glint:0xffe9a8, sun:0xffc478, si:2.35, amb:0x9d95ec, ai:1.6, fog:0xf6d3a6, glow:0xffd98a},
+  {top:0x37338c, mid:0xc9558f, low:0xffae6e, cl:0xffb48c, cs:0x7a4796, sea:0x59458f, glint:0xffb48c, sun:0xff9273, si:1.7, amb:0x8575de, ai:1.55, fog:0xe08d88, glow:0xffa060},
+  {top:0x0a1040, mid:0x1b2c7c, low:0x4664b8, cl:0x6f86d6, cs:0x1d2a70, sea:0x16225f, glint:0x9db4ff, sun:0x9fb2ff, si:.95, amb:0x7f84dc, ai:1.75, fog:0x32479a, glow:0x8fa6ff}
+];
+
+/* ---------- painted clouds: heaps of spheres, lit per pixel, then pushed towards two tones ----------
+   red channel is how lit, alpha is coverage */
+function paintCloud(seed, W, H, lobes){
+  const r = rng(seed), balls = [];
+  const noise = (() => { const N = 64, v = Float32Array.from({length:N*N}, () => r()); return (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, a = fx*fx*(3 - 2*fx), b = fy*fy*(3 - 2*fy), q = (i, j) => v[(j & 63)*N + (i & 63)]; return lerp(lerp(q(xi, yi), q(xi + 1, yi), a), lerp(q(xi, yi + 1), q(xi + 1, yi + 1), a), b); }; })();
+  const puff = (x, y, z, q, depth, px, py, pq) => {
+    balls.push([x, y, z, q, px, py, pq]);
+    if(!depth) return;
+    for(let i = 0, n = depth === 2 ? 11 : 7; i < n; i++){
+      const a = -Math.PI*(r()*1.16 - .08), e = r()*1.1, d = q*(.72 + r()*.2), k = q*(.3 + r()*.24);
+      puff(x + Math.cos(a)*Math.cos(e)*d, y + Math.sin(a)*Math.cos(e)*d, z + Math.sin(e)*d*.8, k, depth - 1, x, y, q);
+    }
+  };
+  lobes.forEach(([x, y, q]) => puff(x*W, y*H, 0, q*H, 2, x*W, y*H + q*H*.4, q*H*1.5));
+  const deep = new Float32Array(W*H).fill(-1e9), lit = new Float32Array(W*H), cov = new Float32Array(W*H);
+  const LX = .5, LY = -.74, LZ = .45;
+  for(const [bx, by, bz, q, px, py, pq] of balls){
+    const x0 = Math.max(0, Math.floor(bx - q*1.2)), x1 = Math.min(W - 1, Math.ceil(bx + q*1.2)), y0 = Math.max(0, Math.floor(by - q*1.2)), y1 = Math.min(H - 1, Math.ceil(by + q*1.2));
+    for(let y = y0; y <= y1; y++) for(let x = x0; x <= x1; x++){
+      // wobble the edge so no puff is a true circle
+      const w = 1 + (noise(x*.045, y*.045) - .5)*.34 + (noise(x*.13 + 9, y*.13) - .5)*.16;
+      const nx = (x - bx)/(q*w), ny = (y - by)/(q*w), d = nx*nx + ny*ny; if(d >= 1) continue;
+      const nz = Math.sqrt(1 - d), h = bz + nz*q, i = y*W + x;
+      cov[i] = Math.max(cov[i], Math.min(1, (1 - Math.sqrt(d))*q*.6));
+      if(h <= deep[i]) continue; deep[i] = h;
+      const gx = clamp((x - px)/pq, -1, 1), gy = clamp((y - py)/pq, -1, 1); // the big form underneath
+      const small = nx*LX + ny*LY + nz*LZ, big = gx*LX + gy*LY + .3;
+      lit[i] = small*.5 + big*.62 + (noise(x*.03 + 30, y*.03) - .5)*.22 + .1 - Math.max(0, y/H - .5)*.35;
+    }
+  }
+  const c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d"), im = g.createImageData(W, H);
+  for(let i = 0; i < W*H; i++){
+    const v = lit[i], tone = smooth(.02, .16, v)*.42 + smooth(.24, .36, v)*.4 + smooth(.3, .9, v)*.18, y = Math.floor(i/W)/H;
+    im.data[i*4] = im.data[i*4 + 1] = im.data[i*4 + 2] = 255*tone; im.data[i*4 + 3] = 255*cov[i]*(1 - smooth(.72, .97, y + (noise((i % W)*.02, 5) - .5)*.1));
+  }
+  g.putImageData(im, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.anisotropy = 4; t.premultiplyAlpha = false; return t;
+}
+
+/* ---------- painted signs ---------- */
+function sign(text, w, h, {bg = "#fff", fg = "#18204a", edge = "#18204a", vertical = false, size = .62, round = 0, draw} = {}){
+  const S = 512 / Math.max(w, h), W = Math.round(w*S), H = Math.round(h*S);
+  const c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d");
+  g.fillStyle = bg; g.beginPath(); g.roundRect(0, 0, W, H, round*Math.min(W, H)); g.fill();
+  if(edge){ g.strokeStyle = edge; g.lineWidth = 8; g.beginPath(); g.roundRect(4, 4, W-8, H-8, round*Math.min(W, H)); g.stroke(); }
+  g.fillStyle = fg; g.textAlign = "center"; g.textBaseline = "middle";
+  if(draw) draw(g, W, H);
+  else{
+    const lines = vertical ? [...text] : text.split("\n");
+    const lh = H*.88/lines.length; let px = lh*(vertical ? .86 : size*1.25);
+    g.font = `${px}px ${DISPLAY}`;
+    const wide = Math.max(...lines.map(l => g.measureText(l).width));
+    if(wide > W*.86){ px *= W*.86/wide; g.font = `${px}px ${DISPLAY}`; }
+    lines.forEach((l, i) => g.fillText(l, W/2, H*.06 + lh*(i + .5) + px*.04));
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({map:t, transparent:round > 0}));
+}
+
+/* ====================================================================== */
+export function createTown({canvas, progress, reduce, urls, onScore, onSound = () => {}, onEnv = () => {}}){
+  const renderer = new THREE.WebGLRenderer({canvas, antialias:true, powerPreference:"high-performance"});
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.Fog(0xa9dcfb, 46, 300);
+  const camera = new THREE.PerspectiveCamera(35, 1, .5, 600);
+  scene.add(camera);
+
+  /* materials */
+  const steps = new Uint8Array([70, 70, 70, 70, 70, 255, 255, 255]);
+  const ramp = new THREE.DataTexture(steps, 8, 1, THREE.RedFormat); ramp.minFilter = ramp.magFilter = THREE.NearestFilter; ramp.needsUpdate = true;
+  const toon = new THREE.MeshToonMaterial({vertexColors:true, gradientMap:ramp});
+  toon.onBeforeCompile = sh => { sh.uniforms.time = U.time; sh.vertexShader = 'attribute float sway; uniform float time;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n transformed.x += sin(time*1.7 + position.x*.45 + position.z*.6)*sway + sin(time*3.9 + position.x*1.3)*sway*.35;`); };
+  const ink = new THREE.ShaderMaterial({
+    side:THREE.BackSide, uniforms:{ink:{value:raw(0x18204a)}, time:{value:0}},
+    vertexShader:`attribute vec3 onormal; attribute float sway; uniform float time; void main(){ vec3 q = position; q.x += sin(time*1.7 + position.x*.45 + position.z*.6)*sway + sin(time*3.9 + position.x*1.3)*sway*.35; vec4 p = modelViewMatrix*vec4(q,1.); vec3 n = normalize(normalMatrix*onormal); p.xyz += n*clamp(-p.z*.00165,.008,.07); gl_Position = projectionMatrix*p; }`,
+    fragmentShader:`uniform vec3 ink; void main(){ gl_FragColor = vec4(ink,1.); }`
+  });
+
+  /* light */
+  const sun = new THREE.DirectionalLight(0xffffff, 2); sun.castShadow = true;
+  sun.shadow.mapSize.setScalar(innerWidth > 860 ? 4096 : 2048); sun.shadow.bias = -.0012; sun.shadow.normalBias = .03;
+  Object.assign(sun.shadow.camera, {left:-26, right:26, top:20, bottom:-16, near:1, far:110});
+  const amb = new THREE.AmbientLight(0xffffff, 1);
+  scene.add(sun, sun.target, amb);
+
+  /* sky */
+  const U = {top:{value:new THREE.Color()}, mid:{value:new THREE.Color()}, low:{value:new THREE.Color()}, glow:{value:new THREE.Color()}, night:{value:0}, time:{value:0}};
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(400, 32, 24), new THREE.ShaderMaterial({
+    side:THREE.BackSide, depthWrite:false, fog:false, uniforms:U,
+    vertexShader:`varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+    fragmentShader:`uniform vec3 top,mid,low,glow; uniform float night,time; varying vec3 d;
+      float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+      void main(){ vec3 v = normalize(d); float y = v.y;
+        vec3 c = mix(low, mid, smoothstep(-.02,.2,y)); c = mix(c, top, smoothstep(.14,.5,y));
+        float s = max(dot(v, normalize(vec3(.62,.3,-.72))),0.); c = mix(c, glow, pow(s,14.)*.42*(1.-night));
+        vec2 g = vec2(atan(v.x,-v.z)*70., y*78.); vec2 f = fract(g)-.5; float r = h(floor(g));
+        float st = step(.9,r)*smoothstep(.16*r,.0,length(f+vec2(h(floor(g)+3.)-.5,h(floor(g)+7.)-.5)*.6));
+        c += st*night*smoothstep(.02,.2,y)*(.65+.35*sin(time*2.+r*90.));
+        gl_FragColor = vec4(c,1.); }`
+  }));
+  sky.renderOrder = -10; sky.frustumCulled = false; scene.add(sky);
+
+  /* clouds */
+  const cu = {cl:{value:new THREE.Color()}, cs:{value:new THREE.Color()}};
+  const tex = [
+    paintCloud(7, 768, 768, [[.5,.72,.17],[.36,.74,.13],[.66,.75,.13],[.52,.52,.16],[.42,.4,.12],[.6,.36,.12],[.5,.25,.09],[.24,.8,.08],[.79,.81,.08]]),
+    paintCloud(21, 1024, 512, [[.5,.62,.24],[.34,.68,.2],[.67,.68,.19],[.2,.76,.12],[.82,.76,.11],[.56,.42,.16]]),
+    paintCloud(40, 768, 288, [[.3,.66,.2],[.5,.6,.24],[.7,.68,.18],[.14,.75,.12],[.86,.76,.11]])
+  ];
+  const clouds = [];
+  // [texture, x, y (underside), z, width, how much it drifts with the camera]
+  [[0, 34, -8, -205, 104, .93], [0, -74, -14, -215, 78, .94], [1, -28, -6, -200, 96, .92], [1, 104, -4, -210, 100, .93], [2, 6, 58, -225, 58, .95],
+   [0, 176, -10, -205, 96, .92], [1, 240, -5, -200, 100, .92], [2, 128, 56, -215, 70, .94], [2, 214, 66, -215, 62, .94], [1, -128, -4, -200, 96, .93],
+   [2, 14, 3, -128, 58, .86], [2, -52, 1, -130, 46, .86]].forEach(([i, x, y, z, w, k], n) => {
+    const im = tex[i].image, h = w*im.height/im.width;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.ShaderMaterial({
+      transparent:true, depthWrite:false, uniforms:{map:{value:tex[i]}, ...cu},
+      vertexShader:`varying vec2 u; void main(){ u = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+      fragmentShader:`uniform sampler2D map; uniform vec3 cl,cs; varying vec2 u; void main(){ vec4 t = texture2D(map,u); float a = t.a; if(a<.01) discard; gl_FragColor = vec4(mix(cs,cl,t.r),a); }`
+    }));
+    m.position.set(x, y + h/2, z); if(n % 2) m.scale.x = -1; m.material.side = THREE.DoubleSide;
+    clouds.push({m, x, k:k - .38}); scene.add(m);
+  });
+
+  /* name in the sky: scrolls like text, but the town and the nearer clouds pass in front of it */
+  const name = (() => {
+    const c = document.createElement("canvas"), g = c.getContext("2d"); c.width = 2048; c.height = 1024;
+    const f = `430px ${DISPLAY}`; g.font = f;
+    const w = Math.max(g.measureText("HILMY").width, g.measureText("HAFIZH").width);
+    c.width = Math.ceil(w + 90); g.font = f; g.textBaseline = "alphabetic"; g.lineJoin = "round";
+    [["HILMY", 420], ["HAFIZH", 890]].forEach(([t, y]) => { g.strokeStyle = "#18204a"; g.lineWidth = 56; g.strokeText(t, 45, y); });
+    [["HILMY", 420], ["HAFIZH", 890]].forEach(([t, y]) => { g.fillStyle = "#fff"; g.fillText(t, 45, y); });
+    const t = new THREE.CanvasTexture(c); t.anisotropy = 8; t.colorSpace = THREE.SRGBColorSpace;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(c.width/c.height, 1), new THREE.MeshBasicMaterial({map:t, transparent:true, depthWrite:false, fog:false}));
+    m.userData.ar = c.width/c.height; camera.add(m); return m;
+  })();
+
+  /* sea */
+  const su = {sea:{value:new THREE.Color()}, glint:{value:new THREE.Color()}, fogc:{value:new THREE.Color()}, time:U.time};
+  const sea = new THREE.Mesh(new THREE.PlaneGeometry(900, 330), new THREE.ShaderMaterial({
+    uniforms:su,
+    vertexShader:`varying vec3 w; void main(){ vec4 p = modelMatrix*vec4(position,1.); w = p.xyz; gl_Position = projectionMatrix*viewMatrix*p; }`,
+    fragmentShader:`uniform vec3 sea,glint,fogc; uniform float time; varying vec3 w;
+      float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+      void main(){ float far = smoothstep(35.,330.,distance(cameraPosition.xz, w.xz)); vec3 c = mix(sea, fogc, far*.62);
+        vec2 g = vec2(w.x*.35, w.z*.9); g.x += h(vec2(floor(g.y),1.))*9.; vec2 id = floor(g); float r = h(id);
+        float tw = step(.55, sin(time*1.6 + r*40.)); vec2 f = abs(fract(g)-.5);
+        c = mix(c, glint, step(.8,r)*tw*step(f.y,.24)*step(f.x,.46*r)*.85);
+        gl_FragColor = vec4(c,1.); }`
+  }));
+  sea.rotation.x = -Math.PI/2; sea.position.set(60, -2.2, -181); scene.add(sea);
+
+  /* ---------- the town ---------- */
+  let T = new Batch(), G = new Batch(), panes = []; // T has outlines, G does not
+  const C = {road:0x737b98, line:0xf4f6ff, walk:0xc9cede, curb:0xe6e9f4, grass:0x6fc24a, grass2:0x4fa63f, leaf:0x3f9a3d, leaf2:0x62bb45, trunk:0x8a5a3c,
+    pole:0xaab0c0, dark:0x343b63, metal:0x98a4bd, wood:0xb97a45, cream:0xfff0cf, white:0xfbfcff, red:0xe2452f, yellow:0xffc928, navy:0x26367f, concrete:0xc3c9da};
+  let signs = new THREE.Group(); scene.add(signs);
+  const put = (m, x, y, z, ry = 0) => { m.position.set(x, y, z); m.rotation.y = ry; signs.add(m); return m; };
+  const pane = (x, y, z, w, h, dir = 1) => panes.push([x, y, z, w, h, dir]);
+  /* What the cat bumps into or can stand on: [x, z, width, depth, height]. Leaves only matter to the camera. */
+  const solid = [], leaves = []; let turned = false;
+  const wx = x => turned ? -x : x, wz = z => turned ? 8.9 - z : z;
+  const block = (x, z, w, d, h) => solid.push([wx(x), wz(z), w, d, h]);
+  const winBack = (x, y, z, w, h) => { box(T, x, y - .1, z, w + .24, h + .2, .14, C.white); pane(x, y + h/2, z - .08, w, h, -1); };
+  const win = (x, y, z, w, h, frame = C.white, bars = 1) => { // framed window, y at the sill
+    box(T, x, y - .1, z, w + .24, h + .2, .14, frame); pane(x, y + h/2, z + .08, w, h);
+    for(let i = 1; i <= bars; i++) box(G, x - w/2 + w*i/(bars + 1), y, z + .1, .07, h, .04, frame);
+  };
+  let lampAt = [];
+
+  // ground
+  box(G, 60, -.3, 4.6, 420, .3, 8.4, C.road);
+  box(G, 60, -.3, -.6, 420, .42, 2, C.walk); box(T, 60, -.3, .5, 420, .44, .22, C.curb);
+  box(G, 60, -.3, 24, 420, .42, 30.6, C.walk); box(T, 60, -.3, 8.8, 420, .44, .22, C.curb);
+  box(G, 60, -.35, -5.2, 420, .4, 7.4, C.grass);
+  box(G, 60, -.5, TRACK_Z, 420, .52, 4.4, 0xb3a596);
+  box(G, 60, -.4, 1, 420, .405, .12, C.line); box(G, 60, -.4, 8.2, 420, .405, .12, C.line);
+  for(let x = -60; x < 190; x += 5) box(G, x, -.4, 4.6, 2.4, .405, .14, C.line);
+  for(let x = -70; x < 190; x += .9) box(G, x, 0, TRACK_Z, .28, .1, 2.6, 0x7a6354);
+  [-.75, .75].forEach(z => box(G, 60, .1, TRACK_Z + z, 420, .14, .1, 0xdfe6f5));
+  // sea wall on the open stretch
+  box(T, -40, -.2, -14.2, 108, 1.25, .5, C.concrete); box(T, -40, 1.02, -14.2, 108, .16, .76, C.curb);
+  box(G, -40, -3, -15.4, 110, 3, 2, 0x9aa3bd);
+  for(let x = -92; x < 14; x += 6) box(G, x, .1, -13.93, .08, .9, .04, 0x9aa3bd);
+  // land behind the shops
+  box(G, 109, -2.4, -46, 190, 2.4, 64, C.grass2);
+
+  const R = rng(11);
+  const tree = (x, z, s, y = 0, c1 = C.leaf, c2 = C.leaf2, b = T) => {
+    cyl(b, x, y, z, .16*s, 1.7*s, C.trunk); block(x, z, .34*s, .34*s, y + 3); leaves.push([wx(x), y + 2.6*s, wz(z), 1.75*s]);
+    b.sway = .06*s; ball(b, x, y + 2.5*s, z, 1.15*s, c1); ball(b, x - .8*s, y + 2.1*s, z + .2*s, .8*s, c1); ball(b, x + .85*s, y + 2.2*s, z + .1*s, .82*s, c1);
+    ball(b, x + .2*s, y + 3.2*s, z + .2*s, .8*s, c2); ball(b, x - .45*s, y + 2.8*s, z + .65*s, .55*s, c2); ball(b, x + .65*s, y + 2.65*s, z + .6*s, .5*s, c2); b.sway = 0;
+  };
+  const bush = (x, z, s, c = C.leaf2, y = .1) => { ball(T, x, y + .3*s, z, .5*s, c); ball(T, x + .5*s, y + .22*s, z + .08, .38*s, c); ball(T, x - .48*s, y + .2*s, z + .05, .36*s, c); };
+  const flower = (x, z, h) => { // sunflower
+    G.sway = .1; G.grow = true; cyl(G, x, 0, z, .035, h, 0x3f8c3a); G.grow = false; G.sway = .05; ball(G, x + .14, h*.5, z, .15, C.leaf2, .35); ball(G, x - .14, h*.35, z, .15, C.leaf2, .35); G.sway = 0; T.sway = .1;
+    T.add(CYL, C.yellow, M(x, h, z + .05, Math.PI/2 - .12, 0, 0, .26, .06, .26)); T.add(CYL, 0x7b4a26, M(x, h, z + .1, Math.PI/2 - .12, 0, 0, .13, .06, .13)); T.sway = 0;
+  };
+  const hydrangea = (x, z, s) => { bush(x, z, s, C.leaf); [[-.4,.5,0],[.1,.62,1],[.5,.42,2],[-.1,.36,1],[.32,.3,0]].forEach(([a, h, k]) => ball(T, x + a*s, h*s + .08, z + .4*s, .17*s, [0x6f7ff0, 0xa78bf5, 0x7fb8ff][k])); };
+
+  // hills, with tree tops along them. Backdrop for the page; play mode has hills you can climb.
+  const HB = new Batch();
+  [[66, -70, 34, 12], [104, -78, 42, 17], [146, -68, 36, 12], [180, -80, 44, 18], [44, -84, 26, 9]].forEach(([x, z, r, h], i) => {
+    ball(HB, x, -3, z, r, i % 2 ? 0x3f9558 : 0x4da75a, h/r, 1, .5);
+    for(let k = 0; k < 46; k++){ const a = (R()*2 - 1)*.9, d = R()*.75; const y = h*Math.sqrt(Math.max(0, 1 - a*a - d*d)) - 3; const q = 1.5 + R()*2; ball(HB, x + a*r, y + q*.2, z + d*r*.5, q, [0x3b9150, 0x57b257, 0x2f8250][k % 3], .85); }
+  });
+  const farHills = HB.build(toon, null, {cast:false}); scene.add(farHills);
+  // islands on the horizon
+  [[-58, -205, 22, 6], [-30, -212, 14, 3.4], [2, -230, 30, 7]].forEach(([x, z, r, h]) => ball(G, x, -3, z, r, 0x5fa6b8, h/r, 1, .4));
+
+  // houses across the track
+  const roofs = [0x4a62b5, 0xc7573f, 0x3f7f86, 0x7d5f9c, 0x5a6b94], walls = [0xfff2d8, 0xe9f0fb, 0xffe0cf, 0xe3f1dd];
+  for(let x = 20, i = 0; x < 168; x += 7.4 + R()*3, i++){
+    const z = -18 - R()*3, w = 5.4 + R()*1.6, h = 3.4 + (i % 3)*1.2, d = 5;
+    box(T, x, 0, z, w, h, d, walls[i % 4]); roof(T, x, h, z, w + .9, 1.9, d + 1, roofs[i % 5], i % 2);
+    win(x - 1.3, h - 2, z + d/2, 1.1, 1.1, C.white, 1); win(x + 1.3, h - 2, z + d/2, 1.1, 1.1, C.white, 1);
+    block(x, z, w, d, h + 1); winBack(x - 1.3, h - 2, z - d/2, 1.1, 1.1); winBack(x + 1.3, h - 2, z - d/2, 1.1, 1.1);
+    if(i % 2) tree(x + w/2 + 1.2, z + 1.8, 1.2);
+    const z2 = -30 - R()*5; box(T, x + 3, 0, z2, w, h + 2.6, d, walls[(i + 2) % 4]); roof(T, x + 3, h + 2.6, z2, w + .8, 2, d + 1, roofs[(i + 3) % 5], (i + 1) % 2); block(x + 3, z2, w, d, h + 3.6); winBack(x + 1.7, h, z2 - d/2, 1.1, 1.1); winBack(x + 4.3, h, z2 - d/2, 1.1, 1.1); win(x + 1.7, h + .4, z2 + d/2, 1.1, 1.1); win(x + 4.3, h + .4, z2 + d/2, 1.1, 1.1);
+  }
+
+  // power poles and sagging wires
+  const wire = (a, b, sag, r = .022) => { const mid = a.clone().add(b).multiplyScalar(.5); mid.y -= sag; G.add(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(a, mid, b), 12, r, 4), C.dark); };
+  const poles = [-38, -20.5, -4.5, 15.5, 32, 48, 64, 80, 96, 113];
+  poles.forEach((x, i) => {
+    const z = -.9, H = 10.4;
+    cyl(T, x, 0, z, .17, H, C.pole); box(T, x, H - 1.1, z, 2.6, .16, .16, C.metal); box(T, x, H - 2.2, z, 2, .14, .14, C.metal);
+    [-1.15, -.45, .45, 1.15].forEach(o => cyl(T, x + o, H - .94, z, .07, .24, C.white));
+    if(i % 2){ cyl(T, x + .52, H - 4, z, .3, 1, C.metal); }
+    for(let k = 0; k < 5; k++) box(G, x, 2.4 + k*1.1, z + .2, .5, .05, .05, C.dark);
+    box(G, x, 1, z, .36, .8, .36, C.yellow); box(G, x, 1.2, z, .37, .16, .37, C.dark); box(G, x, 1.52, z, .37, .16, .37, C.dark);
+    if(i < poles.length - 1) [[-.7, 1.1], [-.7, .9], [-1.8, 1.4], [-3, 1.7]].forEach(([y, s], k) => wire(new THREE.Vector3(x, H + y + (k ? 0 : .3), z + (k - 1)*.22), new THREE.Vector3(poles[i + 1], H + y + (k ? 0 : .3), z + (k - 1)*.22), s));
+    // street lamp
+    box(T, x, 5.6, z + .8, .1, .1, 1.7, C.metal); box(T, x, 5.42, z + 1.6, .34, .16, .8, C.white); lampAt.push([x, 5.3, z + 1.6, 3.4]);
+  });
+
+  // the crossing
+  const CX = -1;
+  box(G, CX, -.38, -6.6, 5, .5, 14.6, C.road); box(G, CX, .1, TRACK_Z, 5, .12, 3.4, 0x8b7f86);
+  [-2.3, 2.3].forEach(o => box(G, CX + o, -.36, -5, .12, .49, 8.6, C.line)); box(G, CX, -.36, -3.4, 4.4, .49, .34, C.line);
+  const blink = [];
+  const stripes = (x, y, z, h, n, w = .22) => { for(let i = 0; i < n; i++) box(T, x, y + h*i/n, z, w, h/n, w, i % 2 ? C.dark : C.yellow); };
+  [[CX + 3.2, -8, 1], [CX - 3.2, -13.4, -1]].forEach(([x, z]) => {
+    stripes(x, 0, z, 4.7, 9);
+    box(T, x, 3.95, z + .16, 2, .3, .08, C.yellow, 0, 0, .62); box(T, x, 3.95, z + .2, 2, .3, .08, C.yellow, 0, 0, -.62);
+    box(G, x, 4.05, z + .26, .5, .1, .02, C.dark, 0, 0, .62); box(G, x, 4.05, z + .27, .5, .1, .02, C.dark, 0, 0, -.62);
+    box(T, x, 2.85, z + .1, 1.7, .5, .2, C.dark);
+    [-.55, .55].forEach((o, k) => { const m = new THREE.Mesh(new THREE.CircleGeometry(.2, 20), new THREE.MeshBasicMaterial({color:0x7a1f1a})); m.position.set(x + o, 3.1, z + .215); scene.add(m); blink.push([m, k]); });
+  });
+  const arm = new THREE.Group(); { const b = new Batch(); for(let i = 0; i < 9; i++) box(b, -.35 - i*.62, -.06, 0, .62, .13, .1, i % 2 ? C.dark : C.yellow); arm.add(b.build(toon, ink)); }
+  arm.position.set(CX + 3.05, 1.15, -7.7); scene.add(arm); box(T, CX + 3.2, 0, -7.7, .5, 1.35, .5, C.yellow);
+  put(sign("止まれ", 1.5, 1.3, {draw:(g, W, H) => { g.clearRect(0, 0, W, H); g.beginPath(); g.moveTo(10, 14); g.lineTo(W - 10, 14); g.lineTo(W/2, H - 10); g.closePath(); g.fillStyle = "#e2452f"; g.fill(); g.lineWidth = 14; g.strokeStyle = "#fff"; g.lineJoin = "round"; g.stroke(); g.fillStyle = "#fff"; g.font = `${H*.23}px ${DISPLAY}`; g.fillText("止まれ", W/2, H*.3); }, round:.01}), CX - 2.3, 3.1, -1.5);
+  cyl(T, CX - 2.3, 0, -1.62, .06, 3.8, C.metal); block(CX - 2.3, -1.6, .14, .14, 4);
+  { const t = new THREE.Shape(); t.moveTo(-.7, .6); t.lineTo(.7, .6); t.lineTo(0, -.6); t.closePath(); const m = new THREE.Mesh(new THREE.ShapeGeometry(t), new THREE.MeshBasicMaterial({color:0x8c96b4})); m.rotation.y = Math.PI; m.position.set(CX - 2.3, 3.1, -1.51); scene.add(m); }
+
+  // open stretch: rail, flowers, bench, bus stop feel
+  for(let x = -60; x < 13; x += 3.1){ if(Math.abs(x - CX) < 3.6) continue; box(T, x, 0, -8.2, .14, 1, .14, C.white); }
+  [[-34, 57], [8, 11]].forEach(([x, w]) => { box(T, x, .82, -8.2, w, .1, .1, C.white); box(T, x, .42, -8.2, w, .1, .1, C.white); });
+  for(let i = 0; i < 26; i++) flower(4.5 + R()*9, -3 - R()*3.6, 1.2 + R()*.9);
+  for(let i = 0; i < 12; i++) flower(-31.5 + R()*8, -4 - R()*3, 1.1 + R()*.8);
+  for(let x = -33; x < -21; x += 1.5) hydrangea(x, -2.6 - (x % 2)*.2, 1.25);
+  [[-12, -4], [-9, -5.4], [-14.5, -5]].forEach(([x, z]) => bush(x, z, 1.2)); hydrangea(-6.6, -2.7, 1.1); hydrangea(-8.2, -2.9, 1.3);
+  tree(15, -5.4, 1.7);
+
+  const vending = (x, z, c = C.red) => {
+    box(T, x, .1, z, 1.15, 2.1, .9, c); pane(x, 1.65, z + .47, .92, .78);
+    for(let r = 0; r < 2; r++) for(let k = 0; k < 5; k++) box(G, x - .34 + k*.17, 1.32 + r*.37, z + .48, .1, .24, .04, [C.red, C.yellow, 0x2fa56a, C.navy, 0xf58ab0][(k + r*2) % 5]);
+    box(G, x, .45, z + .46, .8, .26, .03, C.dark); box(G, x + .3, .95, z + .46, .16, .2, .03, C.white); lampAt.push([x, 1.5, z + 1, 2.2]);
+  };
+  vending(-23.5, -.95, 0x2d6fe0); vending(-22.2, -.95);
+  const bench = x => { box(T, x, .5, -1.1, 2.2, .12, .6, C.wood); box(T, x, .9, -1.4, 2.2, .4, .1, C.wood); [-.8, .8].forEach(o => box(T, x + o, 0, -1.1, .12, .5, .5, C.metal)); };
+  bench(-26.5);
+
+  /* ---------- six projects, six buildings ---------- */
+  const F = -1.7; // shop fronts
+  const awning = (x, y, w, c1, c2, n = 10, z = F) => { for(let i = 0; i < n; i++) box(T, x - w/2 + w*(i + .5)/n, y, z + .62, w/n, .1, 1.5, i % 2 ? c1 : c2, 0, .42); for(let i = 0; i < n; i++) box(G, x - w/2 + w*(i + .5)/n, y - .55, z + 1.3, w/n*.98, .32, .05, i % 2 ? c1 : c2); };
+  const pot = (x, z, s = 1) => { block(x, z, .5*s, .5*s, 1.25*s); cyl(T, x, .1, z, .24*s, .4*s, 0xc9694a); ball(T, x, .1 + .75*s, z, .38*s, C.leaf); ball(T, x + .12, .1 + 1.02*s, z + .08, .26*s, C.leaf2); };
+  const ac = (x, y, z) => { box(T, x, y, z + .25, 1, .7, .5, C.white); T.add(CYL, C.metal, M(x - .15, y + .35, z + .5, Math.PI/2, 0, 0, .26, .06, .26)); };
+  const door = (x, w, c) => { box(T, x, .1, F + .06, w + .24, 2.5, .16, c); [-1, 1].forEach(s => pane(x + s*w/4, 1.3, F + .15, w/2 - .1, 2.2)); };
+  const lantern = (x, y, z, c = C.red) => { ball(T, x, y, z, .3, c, 1.2); cyl(T, x, y + .3, z, .14, .1, C.dark); cyl(T, x, y - .4, z, .14, .1, C.dark); lampAt.push([x, y, z + .3, 1.6]); };
+
+  // 0: the school
+  { const x = SHOP_X[0], z = F - .6;
+    box(T, x, 0, z - 2.2, 11.4, 7.4, 4.4, C.cream); box(T, x, 7.4, z - 2.2, 11.8, .4, 4.8, C.white);
+    box(T, x, 0, z - 1.9, 3.2, 9, 4.8, 0xfff8e6); roof(T, x, 9, z - 1.9, 3.8, 1.3, 5.2, 0x4a62b5, true);
+    for(let f = 0; f < 2; f++) [-4.55, -2.75, 2.75, 4.55].forEach(o => win(x + o, 1.2 + f*3.4, z, 1.4, 1.7, C.white, 1));
+    T.add(CYL, C.white, M(x, 8, z + .52, Math.PI/2, 0, 0, .78, .14, .78)); box(G, x, 8, z + .62, .08, .5, .03, C.dark); box(G, x + .16, 7.95, z + .62, .4, .08, .03, C.dark);
+    win(x, 4.4, z + .5, 1.8, .9, C.white, 2);
+    put(sign("SEKOLAH DIGITAL\nBISNIS INDONESIA", 5.2, 1.25, {bg:"#1f4fae", fg:"#fff"}), x, 3.6, z + .62); box(T, x, 2.92, z + .5, 5.4, 1.38, .2, C.navy);
+    box(T, x, .1, z + .52, 2, 2.5, .16, C.navy); [-1, 1].forEach(s => pane(x + s*.47, 1.35, z + .62, .82, 2.1));
+    box(T, x - 5.2, 0, F + 1.1, .7, 1.9, .7, C.concrete); put(sign("学校", .5, 1.3, {vertical:true}), x - 5.2, 1.1, F + 1.47);
+    [-3.6, 3.6].forEach(o => { box(T, x + o, 0, F + 1.1, 2.4, .7, .2, C.concrete); bush(x + o, F + .55, 1.1); bush(x + o + .9, F + .5, .9); });
+    cyl(T, x + 4.9, 0, F + .5, .06, 7.2, C.white); box(T, x + 4.15, 6.1, F + .5, 1.4, .9, .04, C.yellow);
+  }
+  // 1: the cafe
+  { const x = SHOP_X[1];
+    box(T, x, 0, F - 2.4, 8.6, 6.3, 4.8, 0xc8764b); box(T, x, 6.3, F - 2.4, 9, .35, 5.2, 0x7b4430);
+    box(T, x, 3.15, F + .05, 8.6, .9, .2, 0x4b2f2a); put(sign("KALIH SIGNATURE", 6.6, .74, {bg:"#4b2f2a", fg:"#ffe2ae", edge:null, size:.75}), x, 3.6, F + .17);
+    [-2.9, 0, 2.9].forEach(o => win(x + o, 4.55, F, 1.7, 1.15, 0xffe2ae, 1));
+    win(x - 1.9, .75, F, 3.7, 2, 0x4b2f2a, 2); door(x + 2.3, 1.7, 0x4b2f2a); awning(x, 3, 8.4, 0x2f7f67, C.white, 12);
+    box(T, x + 4.55, 3.4, F + .16, .7, 2.5, .1, C.yellow); put(sign("喫茶", .62, 2.3, {vertical:true, bg:"#ffc928"}), x + 4.5, 4.65, F + .23);
+    // cup on the roof
+    cyl(T, x - 2.4, 6.65, F - .9, .85, 1.1, C.white); T.add(new THREE.TorusGeometry(.36, .1, 8, 18), C.white, M(x - 1.4, 7.2, F - .9)); cyl(T, x - 2.4, 7.7, F - .9, .7, .08, 0x6b3a22);
+    box(T, x - .4, .1, F + 1.5, .8, 1.1, .1, C.wood, .15, -.16); put(sign("コーヒー", .64, .85, {bg:"#2c4a41", fg:"#fff", size:.3}), x - .4, .68, F + 1.62, .15).rotation.x = -.16;
+    pot(x + 3.7, F + .7, 1.1); pot(x - 3.9, F + .8); [-2.9, -1.7].forEach(o => { cyl(T, x + o, .1, F + 1.6, .24, .55, C.wood); });
+    cyl(T, x - 2.3, .1, F + 1.7, .06, .9, C.dark); cyl(T, x - 2.3, 1, F + 1.7, .5, .07, C.white);
+  }
+  // 2: the restaurant
+  { const x = SHOP_X[2], sand = 0xf6cf8d, teal = 0x1f8a8a;
+    box(T, x, 0, F - 2.4, 9, 4.9, 4.8, sand); box(T, x, 4.9, F - 2.4, 9.4, .4, 5.2, teal);
+    for(let i = 0; i < 9; i++) box(T, x - 4.2 + i*1.05, 5.3, F - .1, .6, .5, .4, sand);
+    box(T, x, 5.3, F - 2.4, 3.6, .8, 3.4, sand); ball(T, x, 6.1, F - 2.4, 1.65, teal, 1.1); cyl(T, x, 7.8, F - 2.4, .07, .9, C.yellow); ball(T, x, 8.7, F - 2.4, .17, C.yellow);
+    const arch = (cx, w, h) => { const s = new THREE.Shape(); s.moveTo(-w/2, 0); s.lineTo(-w/2, h*.6); s.quadraticCurveTo(-w/2, h*.86, 0, h); s.quadraticCurveTo(w/2, h*.86, w/2, h*.6); s.lineTo(w/2, 0); s.closePath(); T.add(new THREE.ExtrudeGeometry(s, {depth:.16, bevelEnabled:false, curveSegments:10}), teal, M(cx, .1, F)); pane(cx, .1 + h*.36, F + .18, w*.76, h*.62); };
+    arch(x - 3, 1.9, 2.9); arch(x, 2.2, 3.2); arch(x + 3, 1.9, 2.9);
+    box(T, x, 3.6, F + .05, 6.6, 1, .24, 0x7c1f2c); put(sign("NAWWAF & FRIENDS", 6.3, .82, {bg:"#7c1f2c", fg:"#ffe2ae", edge:null, size:.72}), x, 4.1, F + .19);
+    [-.75, 0, .75].forEach(o => box(T, x + o, 2.1, F + .3, .7, .7, .05, 0x7c1f2c));
+    [-4, -1.6, 1.6, 4].forEach(o => lantern(x + o, 3.05, F + .55, 0xffb13d));
+    box(T, x + 4.8, 2.6, F + .16, .7, 1.9, .12, C.white); put(sign("食堂", .62, 1.75, {vertical:true, fg:"#c43326"}), x + 4.8, 3.55, F + .24);
+    // delivery scooter
+    const sx = x - 3.1, sz = F + 1.9; [-.62, .62].forEach(o => { T.add(new THREE.TorusGeometry(.24, .1, 8, 18), C.dark, M(sx + o, .44, sz)); }); box(T, sx - .1, .48, sz, 1, .2, .36, C.red); box(T, sx - .5, .66, sz, .62, .3, .36, C.red); box(T, sx + .52, .5, sz, .14, .95, .32, C.red, 0, 0, .25); box(T, sx + .4, 1.42, sz, .1, .08, .7, C.dark); box(T, sx - .55, 1, sz, .7, .66, .62, C.white); put(sign("NF", .5, .4, {edge:null, fg:"#7c1f2c", size:.7}), sx - .55, 1.33, sz + .33);
+    pot(x + 4.4, F + .9, 1.2);
+  }
+  // 3: the machine shop
+  { const x = SHOP_X[3], st = 0x8fa9cf;
+    box(T, x, 0, F - 2.6, 10.4, 4.6, 5.2, st); for(let i = 0; i < 26; i++) box(G, x - 5 + i*.4, 2.95, F + .02, .08, 1.65, .06, 0x7590ba);
+    for(let i = 0; i < 3; i++){ const s = new THREE.Shape(); s.moveTo(0, 0); s.lineTo(3.5, 0); s.lineTo(3.5, 1.9); s.closePath(); T.add(new THREE.ExtrudeGeometry(s, {depth:5.4, bevelEnabled:false}), 0x4c669c, M(x - 5.25 + i*3.5, 4.6, F - 5.3)); }
+    box(T, x - 1.7, .02, F + .02, 5, 3, .1, C.dark); pane(x - 1.7, .85, F + .09, 4.7, 1.5); for(let i = 0; i < 6; i++) box(T, x - 1.7, 1.7 + i*.22, F + .12, 4.9, .2, .1, 0xdbe3f1);
+    // machine inside the half-open shutter
+    box(T, x - 2.8, .1, F + .3, 1.3, .9, .5, 0x2f8f6b); cyl(T, x - 2.1, .72, F + .45, .2, .7, C.metal, 0, Math.PI/2); box(T, x - .9, .1, F + .3, .9, .6, .5, C.yellow);
+    door(x + 3.4, 1.5, 0x4c669c);
+    box(T, x, 3.4, F + .1, 7.2, 1, .2, C.white); put(sign("ARASI NUSANTARA", 7, .86, {bg:"#fff", fg:"#24469c", edge:null, size:.74}), x, 3.9, F + .22);
+    // gear
+    const gx = x + 4.3, gy = 5.2; T.add(CYL, C.yellow, M(gx, gy, F + .3, Math.PI/2, 0, 0, .8, .24, .8)); for(let i = 0; i < 9; i++){ const a = i/9*Math.PI*2; T.add(BOX, C.yellow, M(gx + Math.cos(a)*.88, gy + Math.sin(a)*.88, F + .3, 0, 0, a, .34, .3, .24)); } T.add(CYL, C.dark, M(gx, gy, F + .34, Math.PI/2, 0, 0, .3, .24, .3)); box(T, gx, 4.4, F, .2, .8, .2, C.dark);
+    put(sign("工場", .7, 1.6, {vertical:true, bg:"#ffc928"}), x + 5, 2, F + .1);
+    for(let i = 0; i < 5; i++) cyl(T, x - 4.1 + (i % 3)*.42 + (i > 2 ? .2 : 0), .3 + (i > 2 ? .36 : 0), F + 1, .2, 1.4, C.metal, Math.PI/2);
+    [[1.6, 0], [2.2, 0], [1.9, .52]].forEach(([o, y]) => box(T, x + o, .1 + y, F + 1.1, .55, .5, .6, C.wood));
+    cyl(T, x - 4.6, 4.6, F - 3.5, .3, 3.6, C.metal);
+  }
+  // 4: the pharmacy
+  { const x = SHOP_X[4], gn = 0x1fa36b;
+    box(T, x, 0, F - 2.4, 8.4, 6.8, 4.8, C.white); box(T, x, 6.8, F - 2.4, 8.8, .35, 5.2, gn); box(T, x, 3.1, F + .1, 8.4, 1.05, .3, gn);
+    put(sign("EMPAT SAUDARA FARMA", 7.6, .8, {bg:"#1fa36b", fg:"#fff", edge:null, size:.72}), x, 3.63, F + .27);
+    [-2.7, 0, 2.7].forEach(o => win(x + o, 4.8, F, 1.8, 1.25, 0xd9efe4, 1)); [-2.7, 2.7].forEach(o => { box(T, x + o, 4.35, F + .35, 2.1, .16, .7, C.concrete); [-.6, 0, .6].forEach(k => ball(T, x + o + k, 4.65, F + .4, .22, k ? 0xf58ab0 : C.leaf2)); });
+    win(x - 2.3, .6, F, 3, 2.1, gn, 0); door(x + 1.7, 2.2, gn);
+    for(let r = 0; r < 3; r++){ box(G, x - 2.3, .95 + r*.62, F + .1, 2.8, .05, .06, C.white); for(let i = 0; i < 9; i++) box(G, x - 3.5 + i*.3, 1 + r*.62, F + .12, .18, .22 + (i*7 % 3)*.07, .06, [C.red, 0x3f7fe0, C.yellow, gn, 0xf58ab0][(i + r) % 5]); }
+    // green cross
+    const px = x + 3.5, py = 7.2; box(T, px, py, F - .4, .7, 2.1, .34, gn); box(T, px, py + .7, F - .4, 2.1, .7, .34, gn); lampAt.push([px, py + 1, F, 3]);
+    box(T, x - 4.65, 2.9, F + .14, .8, 2.9, .12, C.white); put(sign("薬局", .72, 2.7, {vertical:true, fg:"#12804f"}), x - 4.65, 4.35, F + .23);
+    vending(x + 3.7, F + .5, C.white); pot(x - .2, F + .8, .9); ac(x - 3, 7.15, F - 1.6);
+  }
+  // 5: the merch shop
+  { const x = SHOP_X[5], pk = 0xf47c9d;
+    box(T, x, 0, F - 2.4, 9, 5.6, 4.8, pk); box(T, x, 5.6, F - 2.4, 9.4, .35, 5.2, C.white); box(T, x, 3.1, F + .1, 9, 1.05, .3, C.navy);
+    put(sign("NATHANMERCH", 6.2, .86, {bg:"#26367f", fg:"#ffc928", edge:null, size:.8}), x, 3.63, F + .27);
+    [-3, 0, 3].forEach(o => win(x + o, 4.5, F, 1.8, .85, C.white, 0));
+    win(x - 1.8, .5, F, 4.7, 2.3, C.navy, 0); door(x + 2.7, 1.8, C.navy);
+    const tee = (cx, cy, z, s, c) => { box(T, cx, cy - .5*s, z, .62*s, .9*s, .08, c); box(T, cx - .42*s, cy + .06*s, z, .36*s, .28*s, .08, c, 0, 0, .5); box(T, cx + .42*s, cy + .06*s, z, .36*s, .28*s, .08, c, 0, 0, -.5); };
+    [[-3.3, C.white], [-2.3, C.yellow], [-1.3, 0x35b3a8], [-.3, C.red]].forEach(([o, c]) => tee(x + o, 1.7, F + .2, .95, c)); box(T, x - 1.8, 2.42, F + .22, 4.4, .05, .05, C.dark);
+    // a very large shirt on the roof
+    tee(x + 1.6, 7.35, F - .6, 2.7, C.white); put(sign("NM", 1, .62, {edge:null, fg:"#e2452f", size:.85}), x + 1.6, 7.3, F - .54);
+    [x + .7, x + 2.5].forEach(k => box(T, k, 5.9, F - .8, .1, 1.2, .1, C.metal));
+    // capsule machines
+    [-4, -3.2, -2.4].forEach((o, i) => { const c = [C.red, 0x2d6fe0, C.yellow][i]; box(T, x + o, .1, F + .95, .68, .8, .6, c); box(T, x + o, .9, F + .95, .62, .7, .54, 0xd9f1ff); for(let k = 0; k < 6; k++) ball(G, x + o - .18 + (k % 3)*.18, 1.04 + Math.floor(k/3)*.18, F + 1.2, .09, [C.red, C.yellow, 0x35b3a8, pk][(k + i) % 4]); });
+    put(sign("グッズ", .7, 2.1, {vertical:true, bg:"#fff", fg:"#d8321f"}), x + 4.85, 4.5, F + .22); box(T, x + 4.85, 3.4, F + .1, .8, 2.2, .1, C.white);
+    awning(x + 2.7, 3, 2.8, C.yellow, C.white, 6);
+  }
+  [[24, 7.4], [40, 6.3], [56, 4.9], [72, 4.6], [88, 6.8], [104, 5.6]].forEach(([x, h], n) => [-2.8, 0, 2.8].forEach(o => winBack(x + o, h - 2.2, [-6.7, -6.5, -6.5, -6.9, -6.5, -6.5][n], 1.5, 1.1)));
+  // between the buildings
+  [32, 48, 64, 80, 96].forEach((x, i) => { tree(x + (i % 2 ? 1 : -1), -5.6, 1.25 + (i % 3)*.15); [i % 2 ? hydrangea : (a, b, s) => bush(a, b, s)][0](x + 1.2, -2.6, 1.1); for(let k = 0; k < 4; k++) flower(x - 1.6 + k*.5, -3.4 - (k % 2)*.5, 1.1 + (k % 3)*.3); });
+
+  const globe = x => { const m = new THREE.Mesh(BALL, new THREE.MeshBasicMaterial({color:0xfff3cf})); m.position.set(x, 4.65, -1.4); m.scale.setScalar(.36); scene.add(m); };
+  // the station
+  { const x = STATION_X, z = -6.2;
+    box(T, x, 0, z - .9, 27, 1, 5, C.concrete); box(G, x, 1, z - 2.9, 27, .02, .3, C.yellow); box(T, x, 1, z + 1.4, 27, .16, .2, C.curb);
+    [-10.5, -4.5, 1.5, 7.5].forEach(o => { cyl(T, x + o, 1, z - .4, .1, 3.7, 0x2f7f67); });
+    box(T, x - 1.5, 4.7, z - .7, 21.4, .24, 4.6, 0x2f7f67); box(T, x - 1.5, 4.94, z - .7, 21, .16, 2.4, 0x3f9a80);
+    [-8, -2, 4].forEach(o => { box(T, x + o, 4.42, z - .2, 1.7, .12, .24, C.white); lampAt.push([x + o, 4.3, z + .1, 4.4]); });
+    put(sign("", 4.4, 1.7, {draw:(g, W, H) => { g.fillStyle = "#18204a"; g.font = `${H*.36}px ${DISPLAY}`; g.fillText("ヒルミー", W/2, H*.3); g.font = `${H*.2}px ${DISPLAY}`; g.fillText("HILMY", W/2, H*.6); g.fillStyle = "#1fa36b"; g.fillRect(0, H*.76, W, H*.24); g.fillStyle = "#e2452f"; g.fillRect(W*.45, H*.76, W*.1, H*.24); }}), x + .4, 3.2, z + 1.05);
+    box(T, x + .4, 2.3, z + .95, 4.6, 1.86, .14, C.white); [-1.8, 1.8].forEach(o => box(T, x + .4 + o, 1, z + .95, .12, 1.4, .12, C.metal));
+    // waiting room
+    box(T, x + 10.8, 1, z - .5, 4.4, 3.2, 3.2, C.cream); roof(T, x + 10.8, 4.2, z - .5, 5.4, 1.5, 4.2, 0x4a62b5); win(x + 9.9, 2, z + 1.1, 1.4, 1.3, C.wood, 1); box(T, x + 11.8, 1, z + 1.1, 1.3, 2.3, .12, C.wood); pane(x + 11.8, 2.3, z + 1.18, 1, 1.6);
+    put(sign("駅", .9, .9, {bg:"#1f4fae", fg:"#fff"}), x + 11.8, 3.85, z + 1.16);
+    [-6.6, 5].forEach(o => { box(T, x + o, 1.42, z + .4, 2.3, .1, .55, C.wood); box(T, x + o, 1.75, z + .12, 2.3, .4, .08, C.wood); [-.9, .9].forEach(k => box(T, x + o + k, 1, z + .4, .1, .42, .45, C.metal)); });
+    // front steps, machines, flowers
+    for(let i = 0; i < 4; i++) box(T, x + 11.8, 0, z + 1.9 + i*.38, 2, .95 - i*.22, .4, C.curb);
+    vending(x + 6.6, -2.2, 0x2d6fe0); vending(x + 7.9, -2.2, C.red);
+    for(let k = -12; k < 5; k += 1.7) hydrangea(x + k, -3.4, 1.15);
+    cyl(T, x + 3.6, 0, -1.4, .1, 4.4, C.dark); globe(x + 3.6); lampAt.push([x + 3.6, 4.6, -1.1, 4.6]);
+    cyl(T, x - 9, 0, -1.4, .1, 4.4, C.dark); globe(x - 9); lampAt.push([x - 9, 4.6, -1.1, 4.6]);
+  }
+
+  scene.add(T.build(toon, ink)); scene.add(G.build(toon, null, {cast:false}));
+
+  /* glass: sky by day, lit rooms by night, switching on one at a time */
+  const paneMat = new THREE.ShaderMaterial({
+    uniforms:{night:U.night, low:U.low, mid:U.mid},
+    vertexShader:`attribute float seed; varying vec2 u; varying float s; void main(){ u = uv; s = seed; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+    fragmentShader:`uniform float night; uniform vec3 low,mid; varying vec2 u; varying float s;
+      void main(){ vec3 day = mix(mid*.62, low, u.y*.75); float k = u.x*.8+u.y*.6; day = mix(day, vec3(1.), .5*(step(.62,k)*step(k,.78)+step(.86,k)*step(k,.91)));
+        vec3 lit = mix(vec3(1.,.74,.34), vec3(1.,.94,.68), u.y); float on = smoothstep(s*.62+.12, s*.62+.2, night); gl_FragColor = vec4(mix(day,lit,on),1.); }`
+  });
+  function buildPanes(list){
+    const p = [], uv = [], sd = [], r = rng(5);
+    for(const [x, y, z, w, h, dir = 1] of list){ const a = [[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]], q = r(); for(const [i, j] of a){ p.push(x + i*dir*w/2, y + j*h/2, z); uv.push((i + 1)/2, (j + 1)/2); sd.push(q); } }
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(p, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute("seed", new THREE.Float32BufferAttribute(sd, 1));
+    return new THREE.Mesh(g, paneMat);
+  }
+  scene.add(buildPanes(panes));
+
+  /* ====================================================================
+     The open town. Only needed once someone plays, so it is built on first use.
+     The land is one height grid: what you see is exactly what the cat walks on. */
+  const SEA = -2.2, GX = -200, GZ = -135, STEP = 2.5, NX = 209, NZ = 119;
+  const HILLS = [[66, -68, 30, 9], [108, -71, 31, 12], [150, -68, 30, 9], [196, -64, 33, 12], [20, 84, 38, 12], [74, 90, 34, 10], [124, 82, 36, 13], [180, 80, 36, 11], [-30, 88, 30, 8], [-84, 84, 38, 14], [232, 70, 26, 8]];
+  const ISLETS = [[-58, -205, 22, 6], [-30, -212, 14, 3.4], [2, -230, 30, 7]];
+  const inside = (x, z, x0, x1, z0, z1, r) => { const dx = Math.abs(x - (x0 + x1)/2) - (x1 - x0)/2 + r, dz = Math.abs(z - (z0 + z1)/2) - (z1 - z0)/2 + r; return r - Math.hypot(Math.max(dx, 0), Math.max(dz, 0)) - Math.min(Math.max(dx, dz), 0); };
+  const shore = (x, z) => Math.max(inside(x, z, -160, 280, -17, 120, 14), inside(x, z, 12, 280, -97, 60, 14));
+  const heights = new Float32Array(NX*NZ);
+  for(let j = 0; j < NZ; j++) for(let i = 0; i < NX; i++){
+    const x = GX + i*STEP, z = GZ + j*STEP; let y = -.1 - clamp(-shore(x, z)/16, 0, 1)*6;
+    for(const [a, b, r, h] of HILLS){ const t = 1 - ((x - a)**2 + (z - b)**2)/(r*r); if(t > 0) y += h*t*t; }
+    heights[j*NX + i] = y;
+  }
+  const land = (x, z) => {
+    const u = (x - GX)/STEP, v = (z - GZ)/STEP, i = Math.floor(u), j = Math.floor(v); if(i < 0 || j < 0 || i >= NX - 1 || j >= NZ - 1) return -6.1;
+    const a = u - i, b = v - j, k = j*NX + i; // same diagonal as the mesh, so paws never sink
+    return a + b <= 1 ? heights[k] + (heights[k + 1] - heights[k])*a + (heights[k + NX] - heights[k])*b
+                      : heights[k + NX + 1] + (heights[k + NX] - heights[k + NX + 1])*(1 - a) + (heights[k + 1] - heights[k + NX + 1])*(1 - b);
+  };
+  function surface(x, z){
+    let y = land(x, z);
+    if(x > -150 && x < 270 && z > -13.2 && z < 39.3) y = Math.max(y, z < -8.8 ? .02 : z < -1.6 ? .05 : z < .6 ? .12 : z < 8.7 ? 0 : .14);
+    if(x > 14 && x < 204 && z > -78 && z < -13) y = Math.max(y, 0);
+    for(const [a, b, r, h] of ISLETS){ const t = 1 - ((x - a)/r)**2 - ((z - b)/(r*.4))**2; if(t > 0) y = Math.max(y, -3 + h*Math.sqrt(t)); }
+    return y;
+  }
+
+  const across = new THREE.Group(); across.visible = false; scene.add(across);
+  const ring = new THREE.Group(); ring.visible = false; scene.add(ring);
+  let built = false;
+  function openWorld(){
+    built = true;
+    const keep = [T, G, panes, signs, lampAt];
+    const fresh = () => { T = new Batch(); G = new Batch(); panes = []; signs = new THREE.Group(); lampAt = []; };
+    const finish = to => { to.add(T.build(toon, ink, {cast:false}), G.build(toon, null, {cast:false}), signs, buildPanes(panes)); lampAt.forEach(([x, y, z, q]) => addGlow(wx(x), y, wz(z), q)); };
+    const door2 = (x, z) => { box(T, x, .1, z, 1.5, 2.4, .16, C.wood); pane(x, 1.4, z + .1, 1, 1.6); };
+
+    /* across the street: built facing +z like everything else, then turned round */
+    const south = new THREE.Group(); south.rotation.y = Math.PI; south.position.z = 8.9; across.add(south);
+    fresh(); turned = true;
+    {
+    const r = rng(31), kinds = [["パン屋", 0xffe0b0, 0xc9694a, "#c9694a"], ["花屋", 0xe3f1dd, 0xf47c9d, "#d8447a"], ["本屋", 0xe9f0fb, 0x26367f, "#26367f"], ["魚屋", 0xd6ecf7, 0x2d6fe0, "#1f4fae"], ["猫カフェ", 0xfff0cf, 0x2f7f67, "#2f7f67"], ["銭湯", 0xf3e6da, 0x7d5f9c, "#5c4380"]];
+    for(let sx = -40, i = 0; sx < 150; sx += 11.5, i++){
+      const x = -sx, shop = i % 3 !== 1, w = 8 + r()*1.4, h = shop ? 5.6 + (i % 2)*1 : 4.2, k = kinds[(i - Math.floor(i/3)) % 6];
+      box(T, x, 0, F - 2.6, w, h, 5.2, shop ? k[1] : walls[i % 4]);
+      block(x, F - 2.6, w, 5.2, h + 1); [-2.4, 2.4].forEach(o => winBack(x + o, h - 1.75, F - 5.2, 1.5, 1.1));
+      if(i % 2 && shop) box(T, x, h, F - 2.6, w + .5, .35, 5.6, k[2]); else roof(T, x, h, F - 2.6, w + .9, 2, 6.2, roofs[i % 5]);
+      [-2.4, 0, 2.4].forEach(o => win(x + o, h - 1.75, F, 1.5, 1.1, C.white, 1));
+      if(shop){ win(x - 1.5, .6, F, 3.6, 1.9, k[2], 1); door(x + 2.2, 1.7, k[2]); awning(x, 2.95, w - .4, k[2], C.white, 10);
+        box(T, x + w/2 + .35, 2.7, F + .15, .8, 2.7, .12, C.white); put(sign(k[0], .72, 2.5, {vertical:true, fg:k[3]}), x + w/2 + .35, 4.05, F + .23);
+        pot(x - w/2 + .4, F + .6, 1.1); }
+      else { door(x + 1.6, 1.4, C.wood); win(x - 1.6, 1, F, 2, 1.3, C.white, 1); [-3, -2, 3.4].forEach(o => bush(x + o, F + .6, 1)); }
+      tree(x - 5.7, -5.5 - r()*2, 1.4); hydrangea(x - 5.7, -2.6, 1.1);
+      const z2 = -15 - r()*4; box(T, x + 3, 0, z2, 7, 5.5 + (i % 3), 6, walls[(i + 1) % 4]); roof(T, x + 3, 5.5 + (i % 3), z2, 7.8, 2.2, 7, roofs[(i + 2) % 5], i % 2); block(x + 3, z2, 7, 6, 6.5 + (i % 3)); [1, 5].forEach(o => { win(x + o, 3.4, z2 + 3, 1.3, 1.2); winBack(x + o, 3.4, z2 - 3, 1.3, 1.2); }); door2(x + 3, z2 + 3);
+    }
+    // rail along the track, where the shops usually hide it
+    for(let wx = 14.5; wx < 112; wx += 3.1) box(T, -wx, 0, 17.1, .14, 1, .14, C.white); [.82, .42].forEach(y => box(T, -63, y, 17.1, 98, .1, .1, C.white));
+    block(-63, 17.1, 98, .14, .95);
+    box(G, -60, -.3, -19.2, 420, .44, 22.4, C.grass); // lawns behind the shops
+    box(G, 98, -.3, -4.9, 104, .44, 6.2, C.grass); box(G, -211.5, -.3, -4.9, 117, .44, 6.2, C.grass);
+    }
+    finish(south); turned = false;
+
+    /* the rest of the island */
+    fresh();
+    const r = rng(9);
+    { const p = [], c = [], idx = [], grass = new THREE.Color(0x63b746), dark = new THREE.Color(0x4ca344), sand = new THREE.Color(0xf4dca4), wet = new THREE.Color(0xcfae78), path = new THREE.Color(0xd9c39a), q = new THREE.Color();
+      for(let j = 0; j < NZ; j++) for(let i = 0; i < NX; i++){
+        const x = GX + i*STEP, z = GZ + j*STEP, y = heights[j*NX + i], d = shore(x, z); p.push(x, y, z);
+        if(y < -1.9) q.copy(wet); else if(d < 5) q.copy(sand); else if(Math.abs(x + 84) < 2.2 && z > 38 && z < 82) q.copy(path); else q.copy(grass).lerp(dark, Math.min(1, Math.max(0, y)/11 + .25*Math.abs(Math.sin(x*.07)*Math.cos(z*.09))));
+        c.push(q.r, q.g, q.b); if(i < NX - 1 && j < NZ - 1){ const k = j*NX + i; idx.push(k, k + NX, k + 1, k + 1, k + NX, k + NX + 1); }
+      }
+      const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(p, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(c, 3)); g.setIndex(idx); g.computeVertexNormals();
+      const m = new THREE.Mesh(g, toon); m.receiveShadow = true; across.add(m); }
+    // woods, on real ground, with gaps to run through
+    const LEAF = new THREE.IcosahedronGeometry(1, 2);
+    for(let n = 0, tries = 0; n < 130 && tries < 3000; tries++){
+      const x = -150 + r()*420, z = -90 + r()*204; if(shore(x, z) < 9) continue;
+      if(z > -15 && z < 11.5) continue; if(x > -52 && x < 215 && z > -45 && z < 41) continue; if(Math.abs(x + 84) < 6 && z > 36) continue; if(Math.hypot(x - 252, z + 72) < 9) continue;
+      if(leaves.some(([a, , b]) => Math.hypot(a - x, b - z) < 5.5)) continue;
+      const y = surface(x, z), q = 1.3 + r()*.8; n++;
+      cyl(T, x, y - .3, z, .17*q, 2*q, C.trunk); block(x, z, .36*q, .36*q, y + 4); leaves.push([x, y + 2.7*q, z, 1.6*q]);
+      T.sway = .08*q;
+      [[0, 2.5, 0, 1.2, C.leaf], [.7, 2.2, .3, .8, C.leaf], [-.7, 2.3, -.2, .85, C.leaf], [.1, 3.3, .1, .8, C.leaf2]].forEach(([a, h, b, k, col]) => T.add(LEAF, col, M(x + a*q, y + h*q, z + b*q, 0, 0, 0, k*q, k*q, k*q))); T.sway = 0;
+    }
+    for(let i = 0; i < 150; i++){ const x = -146 + r()*92, z = 13 + r()*24, y = surface(x, z); if(Math.abs(x + 84) > 3) { G.sway = .12; G.grow = true; cyl(G, x, y, z, .035, 1.5, 0x3f8c3a); G.grow = false; G.add(CYL, C.yellow, M(x, y + 1.5, z - .05, Math.PI/2 + .12, 0, 0, .26, .06, .26)); G.add(CYL, 0x7b4a26, M(x, y + 1.5, z, Math.PI/2, 0, 0, .13, .14, .13)); G.sway = 0; } }
+    // hilltop gate
+    { const x = -84, z = 80, y = surface(x, z) - .2, v = 0xe2452f; [-2.3, 2.3].forEach(o => { cyl(T, x + o, y, z, .28, 5.4, v); cyl(T, x + o, y, z, .36, .6, C.dark); block(x + o, z, .6, .6, y + 6); }); box(T, x, y + 4, z, 6, .36, .36, v); box(T, x, y + 5.3, z, 7.6, .4, .6, v); box(T, x, y + 5.7, z, 8.2, .22, .8, C.dark); box(T, x, y + 4.36, z, .4, .95, .3, v); }
+    // lighthouse
+    { const x = 252, z = -72, y = surface(x, z); for(let i = 0; i < 6; i++) T.add(new THREE.CylinderGeometry(2.3 - i*.17 - .17, 2.3 - i*.17, 2.4, 20), i % 2 ? C.red : C.white, M(x, y + 1.2 + i*2.4, z)); cyl(T, x, y + 14.4, z, 2, .3, C.dark); cyl(G, x, y + 14.7, z, 1, 1.7, 0xfff0b0); T.add(CONE, C.red, M(x, y + 17.1, z, 0, 0, 0, 1.6, 1.4, 1.6)); block(x, z, 3.9, 3.9, 18); lampAt.push([x, y + 15.5, z, 9]); }
+    // pier
+    { const x = -112; box(T, x, -.22, -30, 3, .3, 28, C.wood); for(let z = -18; z > -44; z -= 5) [-1.3, 1.3].forEach(o => cyl(T, x + o, -5, z, .15, 5.6, C.trunk)); block(x, -30, 3, 28, .08); }
+    // parasols on the south beach
+    [[58, 119, C.red], [66, 120, C.yellow], [-20, 119, 0x2d6fe0], [150, 119, C.red]].forEach(([x, z, c]) => { const y = surface(x, z); cyl(T, x, y, z, .06, 2.6, C.white); T.add(CONE, c, M(x, y + 2.7, z, 0, 0, 0, 1.7, .8, 1.7)); block(x, z, .16, .16, y + 2.6); box(T, x + 1.6, y + .05, z, 1, .12, 2.2, C.white); });
+    // tunnels, so the train has somewhere to come from
+    [[-137, 1], [257, -1]].forEach(([x, d]) => { box(T, x, -.2, TRACK_Z, 27, 5.6, 5, C.concrete); box(T, x, 5.4, TRACK_Z, 28, .5, 5.8, C.curb); box(G, x + d*13.5, 0, TRACK_Z, .1, 4.5, 3.4, 0x141a3c); block(x, TRACK_Z, 27, 5, 9); });
+    for(let x = -149; x < 270; x += .9) if(x < -70 || x > 190) box(G, x, 0, TRACK_Z, .28, .1, 2.6, 0x7a6354);
+    for(let x = -147; x < 268; x += 5) if(x < -60 || x > 190) box(G, x, -.4, 4.6, 2.4, .405, .14, C.line);
+    finish(across);
+    [T, G, panes, signs, lampAt] = keep;
+    // a full ring of cloud, now that the camera can turn
+    for(let i = 0; i < 11; i++){ const src = clouds[[0, 1, 3, 7, 5, 2, 8][i % 7]].m, m = new THREE.Mesh(src.geometry, src.material), a = i/11*Math.PI*2 + .2, h = src.geometry.parameters.height, k = .8 + (i*3 % 4)*.1; m.scale.setScalar(k); m.position.set(Math.cos(a)*265, h*k/2 - (i % 7 === 6 ? -48 : 10), Math.sin(a)*265); m.rotation.y = -a - Math.PI/2; ring.add(m); }
+    fish.forEach(f => { if(f.userData.y === null) f.userData.y = Math.max(surface(f.userData.x, f.userData.z), SEA) + .9; });
+  }
+
+  /* trains */
+  function makeTrain(){
+    const g = new THREE.Group(), b = new Batch(), ps = [], gn = 0x2c8a5c;
+    for(const o of [-6.1, 6.1]){
+      box(b, o, .75, 0, 11.8, 1.15, 2.5, gn); box(b, o, 1.9, 0, 11.8, 1.35, 2.5, 0xfff0cf); box(b, o, 3.25, 0, 11.9, .25, 2.6, 0x8d9ab8); box(b, o, 3.5, 0, 4, .3, 1.5, 0x8d9ab8);
+      box(b, o, .35, 0, 10, .4, 1.8, C.dark); [-4, -2.6, 2.6, 4].forEach(w => cyl(b, o + w, .5, 1, .4, .16, C.dark, Math.PI/2));
+      [-3.6, -1.2, 1.2, 3.6].forEach(w => ps.push([o + w, 2.6, 1.27, 1.7, .95])); [-5.1, 5.1].forEach(w => { ps.push([o + w, 2.2, 1.27, .85, 1.8]); });
+    }
+    box(b, 0, 1, 0, .5, 2, 1.8, C.dark);
+    g.add(b.build(toon, ink), buildPanes(ps)); g.position.z = TRACK_Z; scene.add(g); return g;
+  }
+  const express = makeTrain(), parked = makeTrain(); parked.position.set(STATION_X - 3, .1, TRACK_Z + .4);
+
+  /* lamp glow */
+  const glowTex = (() => { const c = document.createElement("canvas"); c.width = c.height = 128; const g = c.getContext("2d"), r = g.createRadialGradient(64, 64, 0, 64, 64, 64); r.addColorStop(0, "rgba(255,232,170,.85)"); r.addColorStop(.25, "rgba(255,206,120,.36)"); r.addColorStop(1, "rgba(255,190,90,0)"); g.fillStyle = r; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })();
+  const glowMat = new THREE.SpriteMaterial({map:glowTex, blending:THREE.AdditiveBlending, depthWrite:false, transparent:true, opacity:0, fog:false});
+  const glows = new THREE.Group(); const addGlow = (x, y, z, s) => { const m = new THREE.Sprite(glowMat); m.position.set(x, y, z); m.scale.setScalar(s); glows.add(m); }; lampAt.forEach(l => addGlow(...l)); scene.add(glows);
+
+  /* gulls */
+  const gulls = []; {
+    const wing = new THREE.BufferGeometry(); wing.setAttribute("position", new THREE.Float32BufferAttribute([0,.05,0, .75,.3,0, .7,.16,0, 0,.05,0, .7,.16,0, 0,-.09,0, .75,.3,0, 1.6,.02,0, .7,.16,0], 3));
+    const white = new THREE.MeshBasicMaterial({color:0xffffff, side:THREE.DoubleSide});
+    for(let i = 0; i < 6; i++){
+      const g = new THREE.Group(), l = new THREE.Mesh(wing, white), r = new THREE.Mesh(wing, white), b = new THREE.Mesh(BALL, white); r.scale.x = -1; b.scale.set(.11, .1, .3); b.position.y = -.02; g.add(l, r, b);
+      g.userData = {l, r, o:i*1.7, x:-24 + i*7, y:7.5 + (i*5 % 4)*1.5, z:-19 - (i*3 % 5)*4}; g.scale.setScalar(.8); scene.add(g); gulls.push(g);
+    }
+  }
+
+  /* ---------- the cat ---------- */
+  function makeCat({or, st, wh, collar = C.red}){
+    const cat = new THREE.Group(), body = new THREE.Group(), head = new THREE.Group(), legs = [], tail = []; cat.add(body);
+    const b = new Batch();
+    ball(b, 0, .62, 0, .34, or, .92, 1.62, .9); ball(b, .3, .54, 0, .27, wh, .9, 1, .82);
+    body.add(b.build(toon, ink));
+    const fur = new Batch(); [-.3, -.1, .1].forEach(x => { const k = Math.sqrt(1 - (x/.55)**2); fur.add(new THREE.TorusGeometry(.3, .035, 6, 20, Math.PI*.7), st, M(x, .62, 0, 0, Math.PI/2, 0, k, k*1.02, 1.3).multiply(M(0, 0, 0, 0, 0, Math.PI*.15))); }); body.add(fur.build(toon, null));
+    const h = new Batch(); ball(h, 0, 0, 0, .36, or, .88, 1, 1.08); ball(h, .24, -.1, 0, .17, wh, .75, 1, 1.35); ball(h, .4, -.04, 0, .045, 0xe86a7a);
+    [-.2, .2].forEach(z => { h.add(CONE, or, M(-.02, .36, z, z > 0 ? .22 : -.22, 0, 0, .13, .28, .15)); h.add(CONE, 0xf7a9a9, M(.04, .34, z, z > 0 ? .22 : -.22, 0, 0, .075, .2, .09)); });
+    [-.09, .02, .13].forEach(x => h.add(BOX, st, M(-.02 + x*.3, .31 - Math.abs(x)*.1, x*.9, 0, 0, 0, .2, .04, .045)));
+    head.add(h.build(toon, ink));
+    const eye = new THREE.MeshBasicMaterial({color:0x18204a}), shine = new THREE.MeshBasicMaterial({color:0xffffff}); head.userData.eyes = [];
+    [-.155, .155].forEach(z => { const e = new THREE.Mesh(BALL, eye); e.position.set(.3, .05, z); e.scale.set(.05, .085, .062); const s = new THREE.Mesh(BALL, shine); s.position.set(.345, .085, z + .015); s.scale.setScalar(.022); head.add(e, s); head.userData.eyes.push(e, s); });
+    head.position.set(.6, .95, 0); body.add(head);
+    [[.34, .15], [.34, -.15], [-.34, .15], [-.34, -.15]].forEach(([x, z]) => { const g = new THREE.Group(), l = new Batch(); cyl(l, 0, -.46, 0, .085, .46, or); ball(l, .03, -.44, 0, .105, wh, .7, 1.2); g.add(l.build(toon, ink)); g.position.set(x, .5, z); cat.add(g); legs.push(g); });
+    let par = body, first = true; for(let i = 0; i < 6; i++){ const g = new THREE.Group(), l = new Batch(); ball(l, 0, .1, 0, .085, i > 4 ? wh : i % 2 ? st : or, 1.6); g.add(l.build(toon, ink)); g.position.set(first ? -.5 : 0, first ? .72 : .17, 0); par.add(g); par = g; first = false; tail.push(g); }
+    // collar and bell
+    const c = new Batch(); c.add(new THREE.TorusGeometry(.2, .04, 8, 20), collar, M(.43, .77, 0, 0, Math.PI/2, .5)); ball(c, .62, .64, 0, .07, C.yellow); body.add(c.build(toon, ink));
+    cat.scale.setScalar(1.12); scene.add(cat); return {cat, body, head, legs, tail};
+  }
+  const {cat, body, head, legs, tail} = makeCat({or:0xf29a3a, st:0xcf6f22, wh:0xfff8ea});
+  const me = {x:-10, z:3.4, y:0, vy:0, vx:0, vz:0, face:-.55, aim:-.55, step:0, meow:0, floor:0, ground:true, swim:false, yaw:0, pitch:.3, dist:6.4};
+
+  const ripple = new THREE.Mesh(new THREE.RingGeometry(.9, 1, 28), new THREE.MeshBasicMaterial({color:0xffffff, transparent:true, depthWrite:false})); ripple.rotation.x = -Math.PI/2; ripple.visible = false; scene.add(ripple);
+
+
+  /* ---------- everyone else in town ---------- */
+  function makePerson({skin = 0xffd9b8, hair = 0x3a2a3a, top = 0xffffff, legs:lc = C.navy, long = false, skirt = false, hat = 0, apron = 0, bag = 0}){
+    const g = new THREE.Group(), b = new Batch(), limbs = [];
+    b.add(new THREE.CylinderGeometry(.2, .3, .78, 14), top, M(0, 1.12, 0)); if(skirt) b.add(new THREE.CylinderGeometry(.25, .44, .42, 14), lc, M(0, .72, 0));
+    if(apron) box(b, 0, .62, .25, .4, .66, .08, apron, 0, -.1);
+    if(bag) box(b, 0, .85, -.34, .46, .55, .26, bag);
+    [-1, 1].forEach(s => { b.add(CYL, top, M(s*.3, 1.18, .02, 0, 0, s*.22, .085, .5, .085)); ball(b, s*.37, .9, .04, .095, skin); });
+    cyl(b, 0, 1.45, 0, .1, .16, skin); ball(b, 0, 1.92, 0, .38, skin, .98);
+    // hair: a cap set back from the face, then a fringe
+    ball(b, 0, 2.02, -.08, .415, hair, .95); [-.23, -.08, .09, .24].forEach((x, i) => ball(b, x, 2.13 - Math.abs(x)*.25, .27 - Math.abs(x)*.35, .15, hair, .85)); [-1, 1].forEach(s => ball(b, s*.36, 1.88, .02, .12, hair, 1.7));
+    if(long) ball(b, 0, 1.6, -.24, .33, hair, 1.35);
+    if(hat){ ball(b, 0, 2.2, -.03, .42, hat, .62); cyl(b, 0, 2.17, .1, .46, .05, hat); }
+    g.add(b.build(toon, ink));
+    [-.14, .14].forEach(x => { const e = new THREE.Mesh(BALL, eyeMat); e.position.set(x, 1.88, .355); e.scale.set(.042, .075, .03); const c = new THREE.Mesh(BALL, blushMat); c.position.set(x*1.65, 1.79, .315); c.scale.set(.055, .03, .02); g.add(e, c); });
+    [-.13, .13].forEach(x => { const l = new THREE.Group(), q = new Batch(); cyl(q, 0, -.72, 0, .1, .74, skirt ? skin : lc); box(q, 0, -.74, .05, .2, .12, .34, C.dark); l.add(q.build(toon, ink)); l.position.set(x, .75, 0); g.add(l); limbs.push(l); });
+    scene.add(g); return {g, limbs};
+  }
+  const eyeMat = new THREE.MeshBasicMaterial({color:0x18204a}), blushMat = new THREE.MeshBasicMaterial({color:0xff9d9d});
+  const folk = [];
+  // standing about: looks, x, z, height of the ground, which way they face, what they say
+  [
+    [{hair:0x2b2440, top:0xffffff, legs:C.navy, long:true, skirt:true, bag:0x7c1f2c}, 27.4, .1, 0, -.4, ["That clock has said three o'clock all day.", "Jam itu dari tadi jam tiga terus."]],
+    [{hair:0x7a4a2c, top:0x2f7f67, apron:0xfff0cf}, 42.6, .2, 0, -.3, ["You again! Mind the table legs.", "Kamu lagi! Awas kaki mejanya."]],
+    [{hair:0x2b2440, top:0xe2452f, legs:0x4a5270, hat:C.red}, 54.6, .3, 0, .4, ["Small cat, big road. Look both ways.", "Kucing kecil, jalannya gede. Tengok kanan kiri."]],
+    [{hair:0x3a2a3a, top:0x4c669c, legs:0x4c669c, hat:C.yellow}, 71.5, .2, 0, .2, ["Something tasty is floating over those crates.", "Ada yang enak melayang di atas kotak itu."]],
+    [{hair:0x584060, top:0xffffff, legs:0x8a93b0, long:true}, 87.6, .1, 0, -.2, ["No medicine for cats. Pats are free, though.", "Nggak ada obat kucing. Kalau elus sih gratis."]],
+    [{hair:0xd8577a, top:0x35b3a8, legs:0x4a5270}, 104.6, .2, 0, -.3, ["That shirt on the roof fits nobody.", "Kaos di atap itu nggak muat di siapa-siapa."]],
+    [{hair:0x8d93a8, top:0x7d5f9c, legs:0x4a5270, hat:0x5c6480}, 120.6, -5.6, 1, .3, ["Swim off the shore some day. Nobody stops you.", "Coba berenang ke laut. Nggak ada yang ngelarang."]],
+    [{hair:0x3a2a3a, top:0xfff0cf, legs:0xc7573f, long:true, skirt:true}, 129.4, -5.9, 1, -.3, ["There's a red gate on the hill, far west.", "Ada gerbang merah di bukit, jauh di barat."]],
+    [{hair:0xc9824a, top:0x2d6fe0, legs:0xffe0b0, hat:0xffe2ae}, 60.4, 116.6, null, .5, ["The water is lovely. Jump in!", "Airnya enak banget. Nyebur aja!"]],
+    [{hair:0x8d93a8, top:C.navy, legs:0x4a5270, hat:0xffffff}, 248.6, -67.4, null, .2, ["You walked all this way? Good cat.", "Jalan sejauh ini? Kucing pinter."]]
+  ].forEach(([look, x, z, y, ry, say], n) => { const p = makePerson(look); if(y === null) y = surface(x, z); p.g.position.set(x, y, z); solid.push([x, z, .5, .5, y + 4]); folk.push({...p, x, y, z, ry, say, tall:2.7, kind:"stand", o:n*1.3}); });
+  // walking: back and forth between two points
+  [
+    [{hair:0x2b2440, top:0xffc928, legs:C.navy, bag:C.red}, 8, 60, 1.7, 1.7, ["School's out! Race you to the station.", "Udah pulang sekolah! Balapan ke stasiun yuk."]],
+    [{hair:0x6b3a22, top:0xf58ab0, legs:0xffffff, long:true, skirt:true}, 100, 58, 1.1, 1.5, ["I keep forgetting what I came to buy.", "Aku lupa terus mau beli apa."]]
+  ].forEach(([look, a, b, z, v, say], n) => folk.push({...makePerson(look), x:a, y:0, z, a, b, dir:Math.sign(b - a), v, say, tall:2.7, kind:"walk", o:n}));
+  // a cyclist
+  { const p = makePerson({hair:0x3a2a3a, top:0x35b3a8, legs:0x4a5270, hat:0xffffff}), b = new Batch();
+    [-.62, .62].forEach(o => b.add(new THREE.TorusGeometry(.4, .05, 8, 22), C.dark, M(0, .44, o, 0, Math.PI/2, 0))); box(b, 0, .72, 0, .08, .08, 1, C.red); box(b, 0, .5, -.2, .08, .5, .08, C.red); box(b, 0, .5, .5, .08, .85, .08, C.red); box(b, 0, 1.3, .46, .62, .06, .08, C.dark); box(b, 0, .98, .8, .46, .34, .36, C.wood);
+    const bike = new THREE.Group(); bike.add(b.build(toon, ink)); p.g.add(bike); bike.position.y = -.42; p.g.position.y = .42; folk.push({...p, x:-50, y:.42, z:5.1, a:-50, b:148, dir:1, v:5.2, say:["Ding ding! Coming through.", "Kring kring! Numpang lewat."], tall:2.9, kind:"bike", o:0}); }
+  // other cats: asleep, or on their own rounds
+  [
+    [{or:0x3b3d55, st:0x2a2c42, wh:0x565a78, collar:C.yellow}, "sleep", -28.8, -3.4, .05, ["Zzz...", "Zzz..."]],
+    [{or:0xfaf6f0, st:0xf29a3a, wh:0xffffff, collar:0x2d6fe0}, "sleep", 62.2, -.3, .1, ["Mrrp? Five more minutes.", "Mrrp? Lima menit lagi."]],
+    [{or:0x9aa3b8, st:0x737b98, wh:0xffffff, collar:0xf58ab0}, "sleep", 124.8, -6.9, 1, ["This is my platform.", "Ini peron aku."]],
+    [{or:0xffe0b0, st:0xe0b070, wh:0xffffff, collar:0x2f7f67}, "prowl", 66, 90, 2.3, ["Nyaa. The pier. Trust me.", "Nyaa. Dermaga. Percaya deh."]],
+    [{or:0x3b3d55, st:0xfaf6f0, wh:0xfaf6f0, collar:C.red}, "prowl", -14, 14, -6.6, ["Nyaa! My garden.", "Nyaa! Ini kebunku."]]
+  ].forEach(([look, kind, a, b, c, say], n) => {
+    const k = makeCat(look), me2 = kind === "sleep" ? {x:a, z:b, y:c} : {x:a, z:c, y:c < -1 ? .05 : 0, a, b, dir:1, v:1.9};
+    k.cat.scale.setScalar(.92); folk.push({...me2, g:k.cat, k, kind, say, tall:1.7, o:n*2.1, ry:n*1.9});
+    if(kind === "sleep"){ // curled up: legs tucked, chin down
+      k.body.position.y = -.3; k.head.position.set(.56, .74, .14); k.legs.forEach((l, i) => { l.rotation.z = i < 2 ? 1.45 : -1.45; l.position.y = .24; }); k.head.userData.eyes.forEach((e, i) => { if(i % 2) e.visible = false; else e.scale.y = .012; }); k.tail.forEach((q, i) => { q.rotation.set(i ? .34 : 1.2, 0, i ? .04 : 1.5); });
+      solid.push([me2.x, me2.z, 1.1, .6, me2.y + .62]);
+    }
+  });
+  const talk = document.getElementById("talk"); let talker = null;
+  function live(t, dt){
+    let best = 2.7, who = null;
+    for(const f of folk){
+      const far = Math.hypot(f.x - camera.position.x, f.z - camera.position.z); f.g.visible = far < 75;
+      if(!f.g.visible && f.kind !== "bike") continue;
+      const d = playing ? Math.hypot(f.x - me.x, f.z - me.z, (f.y - me.y)*.6) : 99, close = d < 2.7;
+      if(d < best){ best = d; who = f; }
+      if(f.a !== undefined){
+        const ahead = playing && Math.abs(me.z - f.z) < 1.4 && (me.x - f.x)*f.dir > 0 && Math.abs(me.x - f.x) < 3.2, go = !reduce && !(close || ahead);
+        f.pace = lerp(f.pace ?? f.v, go ? f.v : 0, 1 - Math.exp(-dt*5)); f.x += f.dir*f.pace*dt; f.step = (f.step || 0) + f.pace*dt*(f.k ? 5.5 : f.kind === "bike" ? 2 : 3.4);
+        if((f.x - f.b)*Math.sign(f.b - f.a) > 0) f.dir = Math.sign(f.a - f.b); else if((f.x - f.a)*Math.sign(f.b - f.a) < 0) f.dir = Math.sign(f.b - f.a);
+      }
+      // people are modelled facing the camera, cats facing along the street
+      let want = f.a !== undefined && !(close && f.kind !== "bike") ? (f.k ? (f.dir > 0 ? 0 : Math.PI) : f.dir*Math.PI/2) : close && f.kind !== "sleep" ? Math.atan2(me.x - f.x, me.z - f.z) - (f.k ? Math.PI/2 : 0) : f.ry ?? 0;
+      f.turn = f.turn ?? want; f.turn += Math.atan2(Math.sin(want - f.turn), Math.cos(want - f.turn))*(1 - Math.exp(-dt*7)); f.g.rotation.y = f.turn; f.g.position.set(f.x, f.y, f.z);
+      const w = f.a !== undefined ? f.pace/f.v : 0;
+      if(f.k && f.kind === "prowl"){ f.k.legs.forEach((l, n) => l.rotation.z = Math.sin(f.step + (n % 3 ? Math.PI : 0))*.6*w); f.k.tail.forEach((q, n) => q.rotation.z = (n ? .16 : .95) + Math.sin(t*2 - n*.6 + f.o)*.13); }
+      else if(f.k) f.k.body.scale.set(1, 1 + Math.sin(t*1.5 + f.o)*.025, 1);
+      else if(f.kind === "bike") f.limbs.forEach((l, n) => l.rotation.x = -.7 + Math.sin(f.step + n*Math.PI)*.45);
+      else { f.limbs.forEach((l, n) => l.rotation.x = Math.sin(f.step + n*Math.PI)*.55*w); f.g.position.y = f.y + (w > .1 ? Math.abs(Math.sin(f.step))*.05 : 0); f.g.scale.y = 1 + Math.sin(t*1.9 + f.o)*.008 + (close ? Math.max(0, Math.sin(t*7))*.02 : 0); }
+    }
+    if(who !== talker){ talker = who; if(who){ talk.textContent = who.say[document.documentElement.lang === "id" ? 1 : 0]; if(who.k && who.kind !== "sleep") onSound("meow"); } }
+    if(who){ v3.set(who.x, who.y + who.tall, who.z).project(camera); const half = talk.offsetWidth/2 + 8; talk.classList.toggle("on", v3.z < 1); talk.style.transform = `translate(${clamp((v3.x + 1)/2*W, half, W - half)}px,${clamp((1 - v3.y)/2*H, 130, H - 90)}px) translate(-50%,-100%)`; }
+    else talk.classList.remove("on");
+  }
+
+  /* dust and drops */
+  const bits = Array.from({length:44}, () => { const m = new THREE.Mesh(BALL, new THREE.MeshBasicMaterial({color:0xffffff, transparent:true, depthWrite:false})); m.visible = false; m.userData = {life:0}; scene.add(m); return m; }); let bit = 0;
+  const spray = (n, water, x, y, z) => { if(reduce) return; for(let i = 0; i < n; i++){ const m = bits[bit++ % bits.length], a = Math.random()*6.28, q = water ? 1 + Math.random()*2.4 : .3 + Math.random()*.7; Object.assign(m.userData, {life:1, water, size:water ? .06 + Math.random()*.09 : .13 + Math.random()*.13, vx:Math.cos(a)*q, vz:Math.sin(a)*q, vy:water ? 3 + Math.random()*4 : .5 + Math.random()*.7}); m.position.set(x, y, z); m.material.color.setHex(water ? 0xdff4ff : 0xf3ead8); m.visible = true; } };
+  const drift = dt => bits.forEach(m => { const u = m.userData; if(!m.visible) return; u.life -= dt*(u.water ? 1.3 : 2.1); if(u.life <= 0){ m.visible = false; return; } if(u.water) u.vy -= 13*dt; m.position.x += u.vx*dt; m.position.y += u.vy*dt; m.position.z += u.vz*dt; m.scale.setScalar(u.size*(u.water ? 1 : 1.7 - u.life*.8)); m.material.opacity = u.life*(u.water ? .95 : .6); });
+
+  /* fireflies: a loose cloud that stays round the viewer and wraps at its edges */
+  const FLY = 70, flyPos = new Float32Array(FLY*3), flyHome = Array.from({length:FLY}, () => [Math.random()*44, .5 + Math.random()*3.2, Math.random()*30, Math.random()*6.28]);
+  const flyGeo = new THREE.BufferGeometry(); flyGeo.setAttribute("position", new THREE.BufferAttribute(flyPos, 3));
+  const flyMat = new THREE.PointsMaterial({map:glowTex, color:0xdcff7a, size:.75, transparent:true, opacity:0, depthWrite:false, blending:THREE.AdditiveBlending, fog:false});
+  const flies = new THREE.Points(flyGeo, flyMat); flies.frustumCulled = false; scene.add(flies);
+  function glowworms(t){
+    flyMat.opacity = smooth(1.95, 2.7, tod)*.95; flies.visible = flyMat.opacity > .02; if(!flies.visible) return;
+    const ox = L.x - 22, oz = (playing ? me.z : -4) - 15;
+    flyHome.forEach(([x, y, z, o], i) => { const px = ox + ((x + Math.sin(t*.5 + o)*1.4 - ox) % 44 + 44) % 44, pz = oz + ((z + Math.cos(t*.4 + o)*1.2 - oz) % 30 + 30) % 30; flyPos[i*3] = px; flyPos[i*3 + 1] = Math.sin(t*1.1 + o*3) > -.35 ? y + Math.sin(t*.8 + o)*.5 + Math.max(0, playing ? surface(px, pz) : 0) : -50; flyPos[i*3 + 2] = pz; });
+    flyGeo.attributes.position.needsUpdate = true;
+  }
+
+  /* taiyaki for play mode */
+  const fish = []; { const s = new THREE.Shape(); s.moveTo(.5, 0); s.quadraticCurveTo(.3, .36, -.1, .3); s.quadraticCurveTo(-.32, .24, -.42, .06); s.lineTo(-.7, .28); s.quadraticCurveTo(-.6, 0, -.7, -.28); s.lineTo(-.42, -.06); s.quadraticCurveTo(-.32, -.24, -.1, -.3); s.quadraticCurveTo(.3, -.36, .5, 0);
+    const b = new Batch(); b.add(new THREE.ExtrudeGeometry(s, {depth:.14, bevelEnabled:true, bevelSize:.05, bevelThickness:.05, bevelSegments:2}), 0xd98a35, M(0, 0, -.07)); [-.13, .13].forEach(z => { ball(b, .24, .07, z, .045, 0x5a2c12); ball(b, -.05, 0, z, .09, 0xb96a22, 1.3); });
+    [[-26.5, -1.1, 1.55], [-30, 7, .9], [-1, -13, .9], [9, -5.5, .9], [32, -4.4, .9], [38.4, 9.2, .9], [56, 4.6, 2.3], [73.9, -.6, 2.1], [80, -4.4, .9], [97, 8.6, 2], [106, 2, .9], [118, -6.4, 1.9], [-84, 79, null], [252, -67, null], [-112, -42.5, 1], [62, 117, null], [108, -71, null], [-60, -24, null], [214, 25, null], [44, 20, null]].forEach(([x, z, y]) => { const m = b.build(toon, ink); m.visible = false; m.userData = {x, y, z}; m.position.set(m.userData.x, m.userData.y, m.userData.z); scene.add(m); fish.push(m); }); }
+
+  /* ---------- where the camera stands at each stop ---------- */
+  // pos, look, time of day (0 noon to 3 night), where the cat waits
+  let stops = [], narrow = false, W = 1, H = 1;
+  function frame(){
+    W = innerWidth; H = innerHeight; const a = W/H; narrow = a < .95;
+    renderer.setPixelRatio(Math.min(devicePixelRatio, narrow ? 1.75 : 2)); renderer.setSize(W, H, false);
+    camera.aspect = a; if(playing) camera.fov = narrow ? 68 : 54; camera.updateProjectionMatrix();
+    const S = (p, l, t, c, z = 3.4) => ({p:new THREE.Vector3(...p), l:new THREE.Vector3(...l), t, c, z});
+    if(narrow){
+      const far = clamp(15/a, 22, 32); // far enough back to fit a whole shop
+      stops = [S([.5, 2.6, 20], [.7, 5.6, -8], 0, 1.7, .4), S([-28, 3, 19], [-27.4, 5.8, -8], .3, -27.4, .2),
+        ...SHOP_X.map((x, i) => S([x, 5.4, far], [x, .2 - (far - 18)*.06, F], [.7, 1, 1.3, 1.6, 1.95, 2.35][i], x + 1.5)),
+        S([STATION_X - 1, 3.8, 24], [STATION_X - 1, 5.6, -8], 3, STATION_X, .6)];
+    }else{
+      const back = clamp(27/a, 16.8, 19), off = 1.9*clamp(a/1.6, .8, 1.25);
+      stops = [S([-9.5, 1.9, 15], [-7.2, 5.45, -8], 0, -2.6, .1), S([-27, 2.2, 15.5], [-26, 6, -8], .3, -29.6, 0),
+        ...SHOP_X.map((x, i) => S([x - off - .9, 3.3, back], [x - off, 3.9, F], [.7, 1, 1.3, 1.6, 1.95, 2.35][i], x + 1.2, 2.7)),
+        S([STATION_X - 3.5, 2.8, 17], [STATION_X - 2.6, 5.5, -8], 3, STATION_X + 1.6, .6)];
+    }
+    // name: laid out like the heading it stands in for
+    const vh = 2*150*Math.tan(THREE.MathUtils.degToRad(17.5)), vw = vh*a, pad = clamp(.04*W, 18, 64)/W*vw;
+    const w = Math.min(narrow ? vw - pad*1.3 : vw*.62, vh*(narrow ? .4 : .56)*name.userData.ar), h = w/name.userData.ar;
+    name.scale.set(h, h, 1);
+    name.userData.home = [-vw/2 + pad*.8 + w/2, vh/2 - vh*(narrow ? .1 : .1) - h/2, vh];
+  }
+  let playing = false;
+  addEventListener("resize", frame); frame();
+
+  /* ---------- pointer ---------- */
+  const ptr = {x:0, y:0, sx:0, sy:0, down:false, cx:0, cy:0};
+  addEventListener("pointermove", e => { if(ptr.down && e.pointerId !== ptr.id) return; ptr.cx = e.clientX; ptr.cy = e.clientY; if(e.pointerType === "mouse"){ ptr.x = e.clientX/innerWidth*2 - 1; ptr.y = e.clientY/innerHeight*2 - 1; } });
+  const ray = new THREE.Raycaster(), hitMat = new THREE.MeshBasicMaterial({visible:false});
+  const hits = SHOP_X.map((x, i) => { const m = new THREE.Mesh(new THREE.BoxGeometry(10, 8, 5), hitMat); m.position.set(x, 4, F - 1.5); m.userData.url = urls[i]; scene.add(m); return m; });
+  const catHit = new THREE.Mesh(new THREE.BoxGeometry(2, 1.8, 1.2), hitMat); catHit.position.y = .8; cat.add(catHit);
+  const pick = e => { ray.setFromCamera(new THREE.Vector2(e.clientX/innerWidth*2 - 1, 1 - e.clientY/innerHeight*2), camera); return ray.intersectObjects([catHit, ...hits], false)[0]?.object; };
+  const bubble = document.getElementById("meow");
+  const hop = () => { if(me.ground){ me.vy = me.swim ? 13 : 8.6; me.ground = false; onSound("jump"); } };
+  canvas.addEventListener("pointermove", e => { if(!playing) canvas.style.cursor = pick(e) ? "pointer" : ""; });
+  canvas.addEventListener("click", e => { if(playing) return; const o = pick(e); if(!o) return; if(o === catHit){ hop(); me.meow = 1.4; onSound("meow"); } else open(o.userData.url, "_blank", "noopener"); });
+  // mouse: drag to look round. Touch: the first finger is a stick, anywhere on screen.
+  canvas.addEventListener("pointerdown", e => { if(playing && !ptr.down){ ptr.down = true; ptr.id = e.pointerId; ptr.touch = e.pointerType !== "mouse"; ptr.ox = ptr.cx = e.clientX; ptr.oy = ptr.cy = e.clientY; canvas.setPointerCapture(e.pointerId); } });
+  canvas.addEventListener("pointermove", e => { if(playing && ptr.down && !ptr.touch){ me.yaw -= e.movementX*.006; me.pitch = clamp(me.pitch + e.movementY*.004, .08, 1.05); } });
+  document.getElementById("jump").addEventListener("pointerdown", e => { e.preventDefault(); hop(); });
+  ["pointerup", "pointercancel"].forEach(n => addEventListener(n, e => { if(e.pointerId === ptr.id) ptr.down = false; }));
+  const keys = {}; addEventListener("keyup", e => keys[e.code] = false); addEventListener("blur", () => { for(const k in keys) keys[k] = false; });
+  addEventListener("keydown", e => { if(!playing) return; keys[e.code] = true; if(e.code.startsWith("Arrow") || (e.code === "Space" && document.activeElement?.id !== "playClose")) e.preventDefault(); });
+  // the exit button has focus while playing; space still means jump
+  document.getElementById("playClose").addEventListener("keydown", e => { if(e.code === "Space") e.preventDefault(); });
+  document.getElementById("playClose").addEventListener("keyup", e => { if(e.code === "Space") e.preventDefault(); });
+  // props around the shops and the station
+  [11.8, 9, 9.4, 10.4, 8.8, 9.4].forEach((w, n) => solid.push([SHOP_X[n], F - 2.4, w, 4.8, 8]));
+  poles.forEach(x => solid.push([x, -.9, .36, .36, 12]));
+  solid.push([-23.5, -.95, 1.15, .9, 2.2], [-22.2, -.95, 1.15, .9, 2.2], [-26.5, -1.1, 2.2, .6, .62], [CX + 3.2, -7.7, .5, .5, 1.35], [CX - 3.2, -13.4, .3, .3, 5],
+    [18.8, -.6, .7, .7, 1.9], [20.4, -.6, 2.4, .5, .7], [27.6, -.6, 2.4, .5, .7], [37.7, 0, 1, 1, 1.07], [37.1, -.1, .5, .5, .65], [38.3, -.1, .5, .5, .65], [39.6, -.2, .8, .3, 1.2],
+    [52.9, .2, 1.7, .5, 1], [73.9, -.6, 1.2, .6, 1.12], [68.4, -.7, 1.3, 1.4, .85], [91.7, -1.2, 1.15, .9, 2.2], [100.8, -.75, 2.3, .6, 1.6],
+    [STATION_X, -7.1, 27, 5, 1], [STATION_X + 10.8, -6.7, 4.4, 3.2, 6], [STATION_X + .4, -5.25, 4.6, .2, 4], [STATION_X - 6.6, -5.9, 2.3, .6, 1.52], [STATION_X + 5, -5.9, 2.3, .6, 1.52],
+    [STATION_X + 6.6, -2.2, 1.15, .9, 2.2], [STATION_X + 7.9, -2.2, 1.15, .9, 2.2]);
+  for(let n = 0; n < 4; n++) solid.push([STATION_X + 11.8, -4.3 + n*.38, 2, .4, .95 - n*.22]);
+  solid.push([STATION_X - 10.5, -6.6, .2, .2, 5], [STATION_X - 4.5, -6.6, .2, .2, 5], [STATION_X + 1.5, -6.6, .2, .2, 5], [STATION_X + 7.5, -6.6, .2, .2, 5], [STATION_X + 3.6, -1.4, .2, .2, 5], [STATION_X - 9, -1.4, .2, .2, 5],
+    [-40, -14.2, 108, .7, 1.18], [-40, -15.4, 110, 2, 0], [-34, -8.2, 57, .14, .92], [8, -8.2, 11, .14, .92]);
+  const RAD = .34;
+  const train = [0, TRACK_Z, 24.4, 2.6, 3.7]; // moves, so it is checked separately
+  function settle(){
+    const push = ([x, z, w, d, h], sideways) => {
+      const dx = me.x - x, dz = me.z - z, ox = w/2 + RAD - Math.abs(dx), oz = d/2 + RAD - Math.abs(dz);
+      if(ox <= 0 || oz <= 0 || me.y >= h - .32) return;
+      if(ox < oz && !sideways) me.x += Math.sign(dx || 1)*ox; else me.z += Math.sign(dz || 1)*oz;
+    };
+    for(let n = 0; n < 3; n++) for(const b of solid) push(b);
+    if(express.visible){
+      const z = me.z; push(train, true);
+      if(me.z > z && me.y < 1 && Math.abs(me.x - STATION_X) < 13.9){ me.y = 1; me.z = Math.max(me.z, -9.2); } // nudged by an arriving train: up onto the platform
+    }
+    // highest thing under the paws
+    const ground = surface(me.x, me.z); me.swim = ground < SEA - .5; me.floor = Math.max(ground, SEA - .5);
+    for(const [x, z, w, d, h] of solid) if(h > me.floor && me.y >= h - .33 && Math.abs(me.x - x) < w/2 + RAD && Math.abs(me.z - z) < d/2 + RAD){ me.floor = h; me.swim = false; }
+  }
+  // pull the camera in when a building, a treetop or a hill would come between it and the cat
+  const blocked = (x, y, z) => y < Math.max(surface(x, z), SEA) + .35
+    || solid.some(([a, b, w, d, h]) => h >= 3.5 && w > 3 && y < h + .6 && Math.abs(x - a) < w/2 + .45 && Math.abs(z - b) < d/2 + .45)
+    || leaves.some(([a, b, c, r]) => (x - a)**2 + (y - b)**2 + (z - c)**2 < r*r);
+
+  const site = document.getElementById("site");
+  let score = 0, near = -1;
+  const HOME = {x:-19, y:0, z:3.6, vx:0, vz:0, vy:0, floor:0, ground:true, swim:false, face:0, aim:0, yaw:0, pitch:.3, dist:6.4, lift:0};
+  const home = document.getElementById("home"); home.addEventListener("click", () => { Object.assign(me, HOME); home.hidden = true; document.getElementById("playClose").focus(); });
+  function play(on){
+    if(on && !built) openWorld();
+    playing = on; farHills.visible = parked.visible = !on; home.hidden = true; playT = 6;
+    sea.position.set(60, SEA, -181); sea.scale.y = on ? 3 : 1;
+    const sc = sun.shadow.camera, e = on ? 42 : 26; sc.left = -e; sc.right = e; sc.top = on ? 42 : 20; sc.bottom = on ? -42 : -16; sc.far = on ? 160 : 110; sc.updateProjectionMatrix(); canvas.style.cursor = ""; fish.forEach(f => f.visible = on); across.visible = ring.visible = on; clouds.forEach(c => c.m.visible = !on); site.hidden = true; near = -1; ptr.down = false; for(const k in keys) keys[k] = false;
+    camera.fov = on ? (narrow ? 68 : 54) : 35; camera.updateProjectionMatrix();
+    if(on){ score = 0; onScore(0, fish.length); Object.assign(me, HOME); } else { me.y = me.floor = 0; me.ground = true; me.swim = false; me.face = me.aim = -.55; snap = true; }
+  }
+
+  /* ---------- the loop ---------- */
+  const P = new THREE.Vector3(), L = new THREE.Vector3(), A = new THREE.Color(), B = new THREE.Color(), v3 = new THREE.Vector3();
+  let playT = 0, trainDue = false, tod = 0, catGoal = 0, snap = true, last = performance.now(), clock = 0;
+  const mixRaw = (out, k, i, f) => { A.setHex(DAY[i][k], THREE.LinearSRGBColorSpace); B.setHex(DAY[i + 1][k], THREE.LinearSRGBColorSpace); out.copy(A).lerp(B, f); };
+  const mixLit = (out, k, i, f) => { A.setHex(DAY[i][k]); B.setHex(DAY[i + 1][k]); out.copy(A).lerp(B, f); };
+
+  function tick(now){
+    requestAnimationFrame(tick);
+    if(document.hidden) { last = now; return; }
+    const dt = clamp((now - last)/1000, 0, .05); last = now; clock += dt; const t = reduce ? 8.6 : clock;
+
+    /* scroll position to camera, hour and cat */
+    const pr = progress(), i = Math.min(stops.length - 2, Math.floor(pr)), f = clamp(pr - i, 0, 1), a = stops[i], b = stops[i + 1];
+    let goalT;
+    if(playing){
+      let ax = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0), az = (keys.ArrowUp || keys.KeyW ? 1 : 0) - (keys.ArrowDown || keys.KeyS ? 1 : 0);
+      if(ptr.down && ptr.touch){ const dx = (ptr.cx - ptr.ox)/60, dy = (ptr.oy - ptr.cy)/60, m = Math.hypot(dx, dy); if(m > .15){ const k = Math.min(1, m)/m; ax = dx*k; az = dy*k; } }
+      const m = Math.hypot(ax, az); if(m > 1){ ax /= m; az /= m; }
+      if(keys.Space) hop();
+      // yaw 0 looks down the street, along +x. Steering sideways swings the camera round with you.
+      if(!(ptr.down && !ptr.touch)) me.yaw -= ax*1.75*dt;
+      const c = Math.cos(me.yaw), n = Math.sin(me.yaw), q = 1 - Math.exp(-dt*9), pace = me.swim ? 6 : 8.4;
+      me.vx = lerp(me.vx, (c*az + n*ax)*pace, q); me.vz = lerp(me.vz, (-n*az + c*ax)*pace, q);
+      me.x += me.vx*dt; me.z += me.vz*dt; settle();
+      goalT = clamp((me.x + 28)/(STATION_X + 28)*3, 0, 3);
+      const ch = Math.cos(me.pitch), sh = Math.sin(me.pitch), full = narrow ? 7.4 : 6.4; let d = .3;
+      while(d < full && !blocked(me.x - c*ch*d, me.y + 1.1 + sh*d, me.z + n*ch*d)) d += .2;
+      me.dist = d < me.dist ? lerp(me.dist, d, 1 - Math.exp(-dt*18)) : lerp(me.dist, Math.min(d, full), 1 - Math.exp(-dt*3));
+      me.lift = lerp(me.lift ?? me.y, me.y, 1 - Math.exp(-dt*7));
+      const cx = me.x - c*ch*me.dist, cz = me.z + n*ch*me.dist, up = Math.max(me.lift + 1.1 + sh*me.dist + (full - me.dist)*.45, Math.max(surface(cx, cz), SEA) + .4);
+      P.set(me.x - c*ch*me.dist, up, me.z + n*ch*me.dist); L.set(me.x + c*1.6, me.lift + 1.25, me.z - n*1.6);
+      for(const f of fish) if(f.visible && Math.hypot(f.userData.x - me.x, f.userData.z - me.z) < 1.05 && Math.abs(f.userData.y - (me.y + .8)) < 1){ f.visible = false; onSound("fish"); onScore(++score, fish.length); if(score === fish.length) me.meow = 3; }
+      home.hidden = !(me.x < -185 || me.x > 305 || me.z < -120 || me.z > 145);
+      sea.position.set(me.x, SEA, me.z);
+      const at = SHOP_X.findIndex(x => Math.abs(me.x - x) < 5 && me.z < 3.2 && me.z > -2.2);
+      if(at !== near){ near = at; site.hidden = at < 0; if(at >= 0){ site.href = urls[at]; site.firstElementChild.textContent = new URL(urls[at]).hostname; } }
+    }else{
+      v3.copy(a.p).lerp(b.p, f); if(snap || reduce) P.copy(v3); else P.lerp(v3, 1 - Math.exp(-dt*14));
+      v3.copy(a.l).lerp(b.l, f); if(snap || reduce) L.copy(v3); else L.lerp(v3, 1 - Math.exp(-dt*14));
+      goalT = lerp(a.t, b.t, f); catGoal = lerp(a.c, b.c, f);
+      const d = catGoal - me.x; const want = Math.abs(d) < .15 ? 0 : clamp(d*3.2, -26, 26);
+      if(snap || reduce || Math.abs(d) > 24){ me.x = catGoal - (reduce || snap ? 0 : Math.sign(d)*18); me.vx = 0; } else { me.vx = lerp(me.vx, want, 1 - Math.exp(-dt*8)); me.x += me.vx*dt; }
+      me.z = lerp(me.z, lerp(a.z, b.z, f), reduce ? 1 : 1 - Math.exp(-dt*5)); me.vz = 0;
+    }
+    tod = snap || reduce ? goalT : lerp(tod, goalT, 1 - Math.exp(-dt*6)); snap = false;
+
+    /* colour of the hour */
+    const k = Math.min(2, Math.floor(tod)), q = tod - k;
+    mixRaw(U.top.value, "top", k, q); mixRaw(U.mid.value, "mid", k, q); mixRaw(U.low.value, "low", k, q); mixRaw(U.glow.value, "glow", k, q);
+    mixRaw(cu.cl.value, "cl", k, q); mixRaw(cu.cs.value, "cs", k, q); mixRaw(su.sea.value, "sea", k, q); mixRaw(su.glint.value, "glint", k, q); mixRaw(su.fogc.value, "low", k, q);
+    mixLit(sun.color, "sun", k, q); mixLit(amb.color, "amb", k, q); mixLit(scene.fog.color, "fog", k, q);
+    sun.intensity = lerp(DAY[k].si, DAY[k + 1].si, q); amb.intensity = lerp(DAY[k].ai, DAY[k + 1].ai, q);
+    U.night.value = smooth(1.7, 2.9, tod); U.time.value = ink.uniforms.time.value = t; glowMat.opacity = smooth(1.6, 2.6, tod)*(playing ? .45 : 1);
+
+    /* camera */
+    ptr.sx = playing ? 0 : lerp(ptr.sx, reduce ? 0 : ptr.x, .05); ptr.sy = playing ? 0 : lerp(ptr.sy, reduce ? 0 : ptr.y, .05);
+    camera.position.set(P.x + ptr.sx*.5, P.y - ptr.sy*.2, P.z); camera.lookAt(L.x + ptr.sx*.2, L.y, L.z);
+    sky.position.copy(camera.position);
+    clouds.forEach((c, n) => c.m.position.x = c.x + camera.position.x*c.k + (reduce ? 0 : Math.sin(t*.02 + n)*3));
+    const [nx, ny, nv] = name.userData.home; name.position.set(nx, ny + scrollY/H*nv, -150); name.visible = !playing && scrollY < H*1.2;
+    ring.position.set(camera.position.x, 0, camera.position.z);
+    const sz = playing ? me.z : 0; sun.target.position.set(L.x, 0, sz); sun.position.set(L.x + lerp(15, 30, clamp(tod/2, 0, 1)), lerp(34, 17, clamp(tod/2, 0, 1)) + (playing ? 12 : 0), 27 + sz);
+
+    /* trains and crossing */
+    let ex;
+    if(playing){ // out of one tunnel, a stop at the station, into the other
+      playT = (playT + dt) % 58; const u = playT;
+      ex = u < 26 ? -137 + 260*(1 - (1 - u/26)**1.6) : u < 34 ? STATION_X - 3 : -13 + (STATION_X + 10) + 134*Math.min(1, (u - 34)/16)**1.6; express.visible = u < 50; train[0] = ex;
+    }else{ ex = ((t*13 + 62) % 210) - 125; express.visible = ex < 84; }
+    express.position.x = ex; express.position.y = .1;
+    trainDue = ex > -52 && ex < 14; const on = Math.floor(t*2.4) % 2;
+    arm.rotation.z = lerp(arm.rotation.z, trainDue ? 0 : -1.25, reduce ? 1 : 1 - Math.exp(-dt*3));
+    blink.forEach(([m, n]) => m.material.color.setHex(trainDue && on === n ? 0xff3b2a : 0x7a1f1a));
+
+    /* gulls */
+    gulls.forEach(g => { const u = g.userData, w = Math.sin(t*5 + u.o)*.5*(.4 + .6*Math.max(0, Math.sin(t*.7 + u.o))); g.position.set(u.x + Math.sin(t*.16 + u.o)*13, u.y + Math.sin(t*.6 + u.o)*.6, u.z); g.rotation.z = Math.sin(t*.3 + u.o)*.18; u.l.rotation.z = w; u.r.rotation.z = -w; });
+
+    /* cat */
+    if(!playing) me.floor = 0;
+    me.vy -= 21*dt; me.y += me.vy*dt;
+    if(me.y <= me.floor || (me.ground && me.y - me.floor < .4)){ if(!me.ground && me.vy < -3){ onSound(me.swim ? "splash" : "land"); spray(me.swim ? 18 : 6, me.swim, me.x, me.swim ? SEA : me.floor + .1, me.z); } me.y = me.floor; me.vy = 0; me.ground = true; } else me.ground = false; // the second half keeps paws down on slopes and steps
+    const air = !me.ground, wade = me.swim && me.ground;
+    const speed = Math.hypot(me.vx, me.vz), run = Math.min(1, speed/3); me.step += dt*(4 + Math.min(speed, 12)*1.35);
+    const beat = Math.floor(me.step/Math.PI); if(beat !== me.beat){ me.beat = beat; if(speed > 1.5 && me.ground){ onSound(me.swim ? "paddle" : "step"); if(playing) spray(me.swim ? 3 : 1, me.swim, me.x - me.vx*.07, me.swim ? SEA : me.y + .1, me.z - me.vz*.07); } }
+    // facing is an angle that takes the short way round, turning through the camera side
+    if(playing){ if(speed > .4) me.aim = Math.atan2(-me.vz, me.vx); }
+    else if(speed > .4) me.aim = me.vx >= 0 ? -.12 : -Math.PI + .12; else me.aim = me.aim < -1.5 ? -Math.PI + .55 : -.55;
+    const turn = playing ? Math.atan2(Math.sin(me.aim - me.face), Math.cos(me.aim - me.face)) : me.aim - me.face;
+    me.face += turn*(1 - Math.exp(-dt*(reduce ? 60 : playing ? 12 : 8)));
+    cat.position.set(me.x, me.y + (wade ? Math.sin(t*2.6)*.06 : 0), me.z); ripple.visible = wade; if(wade){ const k = (t*.9) % 1; ripple.position.set(me.x, SEA + .04, me.z); ripple.scale.setScalar(.8 + k*1.1); ripple.material.opacity = .8*(1 - k); } cat.rotation.y = me.face;
+    legs.forEach((l, n) => l.rotation.z = air ? (n < 2 ? .9 : -.9) : Math.sin(me.step + (n % 3 ? Math.PI : 0))*.75*run);
+    body.position.y = Math.abs(Math.sin(me.step))*.05*run; body.rotation.z = air ? clamp(me.vy*.05, -.3, .35) : 0;
+    head.rotation.z = Math.sin(t*1.1)*.05; head.rotation.y = speed > .4 || playing ? 0 : -.5 + Math.sin(t*.5)*.18;
+    tail.forEach((s, n) => { s.rotation.z = (n ? .16 : .95) + Math.sin(t*2.1 - n*.6)*.13; s.rotation.x = Math.sin(t*1.5 - n*.5)*.07; });
+    const shut = (t % 4.2) < .13; head.userData.eyes.forEach((e, n) => { if(n % 2) e.visible = !shut; else e.scale.y = shut ? .012 : .085; });
+    fish.forEach((m, n) => { if(m.visible){ m.rotation.y = Math.sin(t*1.6 + n)*.7; m.position.y = m.userData.y + Math.sin(t*2.4 + n)*.1; } });
+    me.meow -= dt; bubble.classList.toggle("on", me.meow > 0);
+    if(me.meow > 0){ v3.set(me.x + (me.aim < -1.5 ? -1 : .9), me.y + 2.2, me.z).project(camera); bubble.style.transform = `translate(${clamp((v3.x + 1)/2*W, 10, W - 100)}px,${(1 - v3.y)/2*H - 24}px)`; }
+
+    live(t, dt); drift(dt); glowworms(t);
+    const near01 = (x, z, r) => clamp(1 - Math.hypot(x - L.x, z - (playing ? me.z : 0))/r, 0, 1);
+    onEnv({tod, sea:playing ? clamp(1 - shore(me.x, me.z)/38, 0, 1) : 1 - smooth(4, 40, L.x)*.9, bell:trainDue ? near01(CX, -8, 60) : 0, rail:express.visible ? near01(express.position.x, TRACK_Z, 42) : 0});
+
+    renderer.render(scene, camera);
+  }
+  requestAnimationFrame(tick);
+  return {play, cat:me, surface, solid};
+}
