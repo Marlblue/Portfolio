@@ -29,27 +29,30 @@ export function createMap({surface, shore, solid, SEA, shops, me, clamp}){
     seen.fish?.forEach(f => { if(f.visible) dot(mg, ...at(f.userData.x, f.userData.z), 6, "#f29a3a"); }); seen.cars?.forEach(c => dot(mg, ...at(c.x, c.z), 5, "#c3cadb")); seen.rides?.forEach(v => { if(v !== me.ride) dot(mg, ...at(v.x, v.z), 8, "#fff"); });
     pin(seen.job.to.x, seen.job.to.z, (a, b) => dot(mg, a, b, 13, "#ffc928", 5)); if(way) pin(...way, (a, b) => flag(mg, a, b, 13)); arrow(mg, ox, oy, me.inside ? 0 : me.yaw - me.face, 13);
   }
-  const scale = () => Math.min(big.width/WW, big.height/DD)*zoom, onBig = (x, z) => [big.width/2 + (x - cx)*scale(), big.height/2 + (z - cz)*scale()];
+  // an upright screen shows the island on end, east at the top, so all of it fits
+  const tall = () => big.height > big.width, scale = () => (tall() ? Math.min(big.width/DD, big.height*.78/WW) : Math.min(big.width/WW, big.height/DD))*zoom;
+  const onBig = (x, z) => { const k = scale(), a = (x - cx)*k, b = (z - cz)*k; return tall() ? [big.width/2 + b, big.height/2 - a] : [big.width/2 + a, big.height/2 + b]; };
+  const turnBack = (a, b) => tall() ? [-b, a] : [a, b]; // a step on the screen, as a step on the island
   function atlas(){
-    const k = scale(), w = big.width, h = big.height, dpr = big.width/(big.clientWidth || 1), vw = w/k/2, vh = h/k/2; cx = vw*2 >= WW ? X0 + WW/2 : clamp(cx, X0 + vw, X0 + WW - vw); cz = vh*2 >= DD ? Z0 + DD/2 : clamp(cz, Z0 + vh, Z0 + DD - vh);
-    bg.fillStyle = "#3f9cf0"; bg.fillRect(0, 0, w, h); const [a, b] = onBig(X0, Z0); bg.drawImage(paper, a, b, WW*k, DD*k); line(bg, onBig, 5*dpr);
+    const k = scale(), w = big.width, h = big.height, dpr = big.width/(big.clientWidth || 1), vw = (tall() ? h : w)/k/2, vh = (tall() ? w : h)/k/2; cx = vw*2 >= WW ? X0 + WW/2 : clamp(cx, X0 + vw, X0 + WW - vw); cz = vh*2 >= DD ? Z0 + DD/2 : clamp(cz, Z0 + vh, Z0 + DD - vh);
+    bg.fillStyle = "#3f9cf0"; bg.fillRect(0, 0, w, h); const [a, b] = onBig(X0, Z0); bg.save(); bg.translate(a, b); if(tall()) bg.rotate(-Math.PI/2); bg.drawImage(paper, 0, 0, WW*k, DD*k); bg.restore(); line(bg, onBig, 5*dpr);
     seen.fish.forEach(f => { if(f.visible) dot(bg, ...onBig(f.userData.x, f.userData.z), 4.5*dpr, "#f29a3a", 1.5*dpr); }); seen.rides.forEach(v => { if(v !== me.ride) dot(bg, ...onBig(v.x, v.z), 5.5*dpr, "#fff", 1.8*dpr); });
     const px = 13*dpr; bg.font = `900 ${px}px "Zen Maru", sans-serif`; bg.textAlign = "center"; bg.textBaseline = "middle"; bg.lineJoin = "round"; const used = [];
     const label = (t, x, z, up) => { let [a, b] = onBig(x, z); b += up*dpr; const q = bg.measureText(t).width/2 + 4*dpr, clash = () => used.some(u => Math.abs(u[0] - a) < u[2] + q && Math.abs(u[1] - b) < px*1.25); for(let n = 0; n < 5 && clash(); n++) b += Math.sign(up)*px*1.3; if(clash()) return; used.push([a, b, q]); bg.lineWidth = 4.5*dpr; bg.strokeStyle = INK; bg.strokeText(t, a, b); bg.fillStyle = "#fff"; bg.fillText(t, a, b); };
     PLACES.forEach(([x, z, name]) => label(name, x, z, 12)); k/dpr < 3 ? label("My projects", 60, -7, -15) : shops.forEach((p, i) => label(p.name, p.x, -7, k/dpr > 6 ? -13 : [-13, -30][i % 2]));
-    dot(bg, ...onBig(seen.job.to.x, seen.job.to.z), 9*dpr, "#ffc928", 3*dpr); if(way) flag(bg, ...onBig(...way), 10*dpr); const [ax, az] = onBig(...spot()); arrow(bg, ax, az, Math.PI/2 - me.face, 10*dpr);
+    dot(bg, ...onBig(seen.job.to.x, seen.job.to.z), 9*dpr, "#ffc928", 3*dpr); if(way) flag(bg, ...onBig(...way), 10*dpr); const [ax, az] = onBig(...spot()); arrow(bg, ax, az, (tall() ? 0 : Math.PI/2) - me.face, 10*dpr);
   }
   const fit = () => { const d = Math.min(devicePixelRatio, 2); big.width = big.clientWidth*d; big.height = big.clientHeight*d; };
-  const grow = (k, x = big.clientWidth/2, y = big.clientHeight/2) => { const d = big.width/big.clientWidth, s = scale(), wx = cx + (x*d - big.width/2)/s, wz = cz + (y*d - big.height/2)/s; zoom = clamp(zoom*k, 1, big.height > big.width ? 18 : 9); const n = scale(); cx = wx - (x*d - big.width/2)/n; cz = wz - (y*d - big.height/2)/n; };
+  const grow = (k, x = big.clientWidth/2, y = big.clientHeight/2) => { const d = big.width/big.clientWidth, s = scale(), [a, b] = turnBack(x*d - big.width/2, y*d - big.height/2); zoom = clamp(zoom*k, 1, 9); const n = scale(); cx += a/s - a/n; cz += b/s - b/n; };
   const fingers = new Map(); let moved = 0, spread = 0;
   big.addEventListener("wheel", e => { e.preventDefault(); const r = big.getBoundingClientRect(); grow(Math.exp(-e.deltaY*.0015), e.clientX - r.left, e.clientY - r.top); }, {passive:false});
   big.addEventListener("pointerdown", e => { if(!fingers.size) moved = 0; fingers.set(e.pointerId, [e.clientX, e.clientY]); big.setPointerCapture(e.pointerId); spread = 0; });
   big.addEventListener("pointermove", e => { const p = fingers.get(e.pointerId); if(!p) return; const dx = e.clientX - p[0], dy = e.clientY - p[1]; p[0] = e.clientX; p[1] = e.clientY; moved += Math.abs(dx) + Math.abs(dy);
-    const d = big.width/big.clientWidth/scale()/fingers.size; cx -= dx*d; cz -= dy*d; if(fingers.size === 2){ const [a, b] = [...fingers.values()], m = Math.hypot(a[0] - b[0], a[1] - b[1]), r = big.getBoundingClientRect(); if(spread) grow(m/spread, (a[0] + b[0])/2 - r.left, (a[1] + b[1])/2 - r.top); spread = m; moved = 99; } });
-  big.addEventListener("pointerup", e => { if(fingers.delete(e.pointerId) && moved < 7){ const r = big.getBoundingClientRect(), d = big.width/big.clientWidth, x = cx + ((e.clientX - r.left)*d - big.width/2)/scale(), z = cz + ((e.clientY - r.top)*d - big.height/2)/scale(); way = way && Math.hypot(way[0] - x, way[1] - z) < 14/zoom ? null : [clamp(x, X0, X0 + WW), clamp(z, Z0, Z0 + DD)]; pathT = 0; } });
+    const d = big.width/big.clientWidth/scale()/fingers.size; const [a, b] = turnBack(dx, dy); cx -= a*d; cz -= b*d; if(fingers.size === 2){ const [a, b] = [...fingers.values()], m = Math.hypot(a[0] - b[0], a[1] - b[1]), r = big.getBoundingClientRect(); if(spread) grow(m/spread, (a[0] + b[0])/2 - r.left, (a[1] + b[1])/2 - r.top); spread = m; moved = 99; } });
+  big.addEventListener("pointerup", e => { if(fingers.delete(e.pointerId) && moved < 7){ const r = big.getBoundingClientRect(), d = big.width/big.clientWidth, [a, b] = turnBack((e.clientX - r.left)*d - big.width/2, (e.clientY - r.top)*d - big.height/2), x = cx + a/scale(), z = cz + b/scale(); way = way && Math.hypot(way[0] - x, way[1] - z) < 14/zoom ? null : [clamp(x, X0, X0 + WW), clamp(z, Z0, Z0 + DD)]; pathT = 0; } });
   big.addEventListener("pointercancel", e => fingers.delete(e.pointerId));
   document.getElementById("zoomIn").addEventListener("click", () => grow(1.5)); document.getElementById("zoomOut").addEventListener("click", () => grow(1/1.5));
-  const show = on => { if(on === open) return; open = on; dlg.hidden = !on; fingers.clear(); if(on){ fit(); const portrait = big.height > big.width; zoom = portrait ? 2.6 : 1; [cx, cz] = portrait ? spot() : [X0 + WW/2, Z0 + DD/2]; document.getElementById("atlasClose").focus({preventScroll:true}); } else document.getElementById("playClose").focus({preventScroll:true}); };
+  const show = on => { if(on === open) return; open = on; dlg.hidden = !on; fingers.clear(); if(on){ fit(); zoom = 1; cx = X0 + WW/2; cz = Z0 + DD/2; document.getElementById("atlasClose").focus({preventScroll:true}); } else document.getElementById("playClose").focus({preventScroll:true}); };
   addEventListener("resize", () => open && fit()); mini.parentElement.addEventListener("click", () => show(true)); document.getElementById("atlasClose").addEventListener("click", () => show(false));
   return {
     get open(){ return open; }, show, get way(){ return way; }, reset(){ way = path = null; show(false); },

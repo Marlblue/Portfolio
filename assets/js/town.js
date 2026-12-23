@@ -31,7 +31,7 @@ function facets(geo){
   }
   known.set(geo, f = {p, n, meet}); return f;
 }
-const TILES = [];
+const TILES = [], PLAIN = [];
 class Batch{
   constructor(faces = new Map()){ this.faces = faces; this.p = []; this.n = []; this.c = []; this.o = []; this.s = []; this.sway = 0; this.grow = false; }
   add(geo, color, m){
@@ -58,7 +58,7 @@ class Batch{
     for(let i = 0; i < n; i++){ const k = i*9, key = Math.floor((P[k] + P[k + 3] + P[k + 6])/3/size)*4096 + Math.floor((P[k + 2] + P[k + 5] + P[k + 8])/3/size); let l = cells.get(key); if(!l) cells.set(key, l = []); l.push(i); }
     for(const list of cells.values()){
       const part = new Batch(null); for(const [k, w] of [["p", 9], ["n", 9], ["c", 9], ["o", 9], ["s", 3]]){ const from = this[k], to = new Float32Array(list.length*w); for(let a = 0, q = 0; a < list.length; a++) for(let j = list[a]*w, e = j + w; j < e; j++) to[q++] = from[j]; part[k] = to; }
-      const m = part.build(mat, ink, opts); m.matrixAutoUpdate = false; group.add(m); if(ink) TILES.push(m);
+      const m = part.build(mat, ink, opts); m.matrixAutoUpdate = false; group.add(m); (ink ? TILES : PLAIN).push(m);
       yield;
     }
     return group;
@@ -180,7 +180,9 @@ let shareFrom = 0; const share = async () => { if(performance.now() - shareFrom 
 export async function createTown({canvas, progress, reduce, urls, projects = [], onScore, onSound = () => {}, onEnv = () => {}, onSay = () => {}, onJob = () => {}, onLoad = () => {}}){
   const renderer = new THREE.WebGLRenderer({canvas, antialias:true, powerPreference:"high-performance"});
   renderer.debug.checkShaderErrors = false; // asking for errors makes the page wait on every shader
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  /* phones: a lighter shadow filter, shadows redrawn every other frame, and in the open town a nearer horizon */
+  const touch = matchMedia("(pointer:coarse)").matches, FAR = 175;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = touch ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0xa9dcfb, 46, 300);
   const camera = new THREE.PerspectiveCamera(35, 1, .5, 600);
@@ -330,6 +332,9 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
     ball(HB, x, -3, z, r, i % 2 ? 0x3f9558 : 0x4da75a, h/r, 1, .5);
     for(let k = 0; k < 46; k++){ const a = (R()*2 - 1)*.9, d = R()*.75; const y = h*Math.sqrt(Math.max(0, 1 - a*a - d*d)) - 3; const q = 1.5 + R()*2; ball(HB, x + a*r, y + q*.2, z + d*r*.5, q, [0x3b9150, 0x57b257, 0x2f8250][k % 3], .85); }
   });
+  // the near pavement: only a phone held upright looks down on this much of it
+  const paving = (() => { const b = new Batch(), joint = 0xb7bed3; for(let x = -44; x < 152; x += 2.6) box(b, x, .12, 17, .07, .012, 16, joint); for(let z = 11.6; z < 25; z += 2.6) box(b, 54, .12, z, 200, .012, .07, joint);
+    box(b, 54, .12, 9.9, 200, .02, .9, 0xdccb9c); for(let x = -44; x < 152; x += .9) box(b, x, .14, 9.9, .12, .02, .9, 0xc9b684); return b.build(toon, null, {cast:false}); })(); scene.add(paving);
   const farHills = HB.build(toon, null, {cast:false}); scene.add(farHills);
   // islands on the horizon
   [[-58, -205, 22, 6], [-30, -212, 14, 3.4], [2, -230, 30, 7]].forEach(([x, z, r, h]) => ball(G, x, -3, z, r, 0x5fa6b8, h/r, 1, .4));
@@ -530,8 +535,8 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
   await breathe();
   /* glass: sky by day, lit rooms by night, switching on one at a time */
   const paneMat = new THREE.ShaderMaterial({
-    uniforms:{night:U.night, low:U.low, mid:U.mid},
-    vertexShader:`attribute float seed; varying vec2 u; varying float s; void main(){ u = uv; s = seed; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+    uniforms:{night:U.night, low:U.low, mid:U.mid, reach:{value:1e5}},
+    vertexShader:`attribute float seed; uniform float reach; varying vec2 u; varying float s; void main(){ u = uv; s = seed; vec4 p = modelViewMatrix*vec4(position,1.); gl_Position = length(p.xyz) > reach ? vec4(2.,2.,2.,1.) : projectionMatrix*p; }`,
     fragmentShader:`uniform float night; uniform vec3 low,mid; varying vec2 u; varying float s;
       void main(){ vec3 day = mix(mid*.62, low, u.y*.75); float k = u.x*.8+u.y*.6; day = mix(day, vec3(1.), .5*(step(.62,k)*step(k,.78)+step(.86,k)*step(k,.91)));
         vec3 lit = mix(vec3(1.,.74,.34), vec3(1.,.94,.68), u.y); float on = smoothstep(s*.62+.12, s*.62+.2, night); gl_FragColor = vec4(mix(day,lit,on),1.); }`
@@ -756,7 +761,7 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
     [{hair:0x3a2a3a, top:0xfff0cf, legs:0xc7573f, long:true, skirt:true}, 129.4, -5.9, 1, -.3, "There's a red gate on the hill, far west."],
     [{hair:0xc9824a, top:0x2d6fe0, legs:0xffe0b0, hat:0xffe2ae}, 60.4, 116.6, null, .5, "The water is lovely. Jump in!"],
     [{hair:0x8d93a8, top:C.navy, legs:0x4a5270, hat:0xffffff}, 248.6, -67.4, null, .2, "You walked all this way? Good cat."]
-  ].forEach(([look, x, z, y, ry, say], n) => { const p = makePerson(look); if(y === null) y = surface(x, z); p.g.position.set(x, y, z); const post = [x, z, .5, .5, y + 4]; solid.push(post); folk.push({...p, solid:post, x, y, z, ry, say, tall:2.7, kind:"stand", o:n*1.3}); });
+  ].forEach(([look, x, z, y, ry, say], n) => { const p = makePerson(look); y = Math.max(y ?? -9, surface(x, z)); p.g.position.set(x, y, z); const post = [x, z, .5, .5, y + 4]; solid.push(post); folk.push({...p, solid:post, x, y, z, ry, say, tall:2.7, kind:"stand", o:n*1.3}); });
   await breathe();
   // walking: back and forth between two points
   [
@@ -807,7 +812,7 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
       if(f.k && f.kind === "prowl"){ f.k.legs.forEach((l, n) => l.rotation.z = Math.sin(f.step + (n % 3 ? Math.PI : 0))*.6*w); f.k.tail.forEach((q, n) => q.rotation.z = (n ? .16 : .95) + Math.sin(t*2 - n*.6 + f.o)*.13); }
       else if(f.k) f.k.body.scale.set(1, 1 + Math.sin(t*1.5 + f.o)*.025, 1);
       else if(f.kind === "bike") f.limbs.forEach((l, n) => l.rotation.x = -.7 + Math.sin(f.step + n*Math.PI)*.45);
-      else { f.limbs.forEach((l, n) => l.rotation.x = Math.sin(f.step + n*Math.PI)*.55*w); f.g.position.y = f.y + (w > .1 ? Math.abs(Math.sin(f.step))*.05 : 0); f.g.scale.y = 1 + Math.sin(t*1.9 + f.o)*.008 + (close ? Math.max(0, Math.sin(t*3))*.012 : 0); }
+      else { f.limbs.forEach((l, n) => l.rotation.x = Math.sin((f.step || 0) + n*Math.PI)*.55*w); f.g.position.y = f.y + (w > .1 ? Math.abs(Math.sin(f.step))*.05 : 0); f.g.scale.y = 1 + Math.sin(t*1.9 + f.o)*.008 + (close ? Math.max(0, Math.sin(t*3))*.012 : 0); }
     }
     if(who !== talker){ talker = who; if(who){ talk.textContent = who.say; if(who.k && who.kind !== "sleep") onSound("meow"); } }
     if(who){ v3.set(who.x, who.y + who.tall, who.z).project(camera); const half = talk.offsetWidth/2 + 8; talk.classList.toggle("on", v3.z < 1); talk.style.transform = `translate(${Math.round(clamp((v3.x + 1)/2*W, half, W - half))}px,${Math.round(clamp((1 - v3.y)/2*H, 130, H - 90))}px) translate(-50%,-100%)`; }
@@ -845,27 +850,27 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
      the first step shadows are redrawn every other frame. If no step helps, something else sets the pace, so it all goes back. */
   const ECO = [[1, 1], [.8, 1], [.65, .5], [.5, .5]], eco = {on:matchMedia("(pointer:coarse)").matches, level:0, t:-2, n:0, sum:0, bad:0, first:0};
   function setEco(level){
-    eco.level = level; eco.t = -1; eco.n = eco.sum = eco.bad = 0; const l = playing ? level : 0, size = shadowSize*ECO[l][1];
+    eco.level = level; eco.t = -1; eco.n = eco.sum = eco.bad = 0; const l = level, size = shadowSize*ECO[l][1];
     if(sun.shadow.mapSize.x !== size){ sun.shadow.mapSize.setScalar(size); sun.shadow.map?.dispose(); sun.shadow.map = null; }
-    renderer.shadowMap.autoUpdate = !l; renderer.shadowMap.needsUpdate = true; renderer.setPixelRatio(ratio()); renderer.setSize(W, H, false);
+    renderer.shadowMap.autoUpdate = !l && !touch; renderer.shadowMap.needsUpdate = true; renderer.setPixelRatio(ratio()); renderer.setSize(W, H, false);
   }
-  const ratio = () => Math.min(devicePixelRatio, Math.min(W, H) < 600 ? 1.75 : 2)*ECO[playing ? eco.level : 0][0];
+  const ratio = () => Math.min(devicePixelRatio, Math.min(W, H) < 600 ? 1.75 : 2)*ECO[eco.level][0];
   function pace(ms){
     if((eco.t += ms/1000) < 0) return; eco.n++; eco.sum += Math.min(ms, 200); if(eco.t < 1.5) return;
     const avg = eco.sum/eco.n; eco.t = eco.n = eco.sum = 0;
     if(avg < 21){ eco.bad = 0; return; } if(++eco.bad < 2) return; // under 48 frames a second, twice in a row
     if(!eco.level) eco.first = avg;
-    if(eco.level < ECO.length - 1) setEco(eco.level + 1); else { eco.on = false; if(avg > eco.first*.93) setEco(0); }
+    if(eco.level < ECO.length - 1) setEco(Math.min(ECO.length - 1, eco.level + (avg > 34 ? 2 : 1))); else { eco.on = false; if(avg > eco.first*.93) setEco(0); }
   }
   function frame(){
-    W = innerWidth; H = innerHeight; const a = W/H; narrow = a < .95;
+    W = innerWidth; H = canvas.clientHeight || innerHeight; const a = W/H; narrow = a < .95;
     renderer.setPixelRatio(ratio()); renderer.setSize(W, H, false); renderer.shadowMap.needsUpdate = true;
     camera.aspect = a; if(playing) camera.fov = narrow ? 68 : 54; camera.updateProjectionMatrix();
     const S = (p, l, t, c, z = 3.4) => ({p:new THREE.Vector3(...p), l:new THREE.Vector3(...l), t, c, z});
     if(narrow){
       const far = clamp(15/a, 22, 32); // far enough back to fit a whole shop
-      stops = [S([.5, 2.6, 20], [.7, 5.6, -8], 0, 1.7, .4), S([-28, 3, 19], [-27.4, 5.8, -8], .3, -27.4, .2),
-        ...SHOP_X.map((x, i) => S([x, 5.4, far], [x, .2 - (far - 18)*.06, F], [.7, 1, 1.3, 1.6, 1.95, 2.35][i], x + 1.5)),
+      stops = [S([.5, 2.6, 20], [.7, 4.7, -8], 0, 2, -.2), S([-28, 3, 19], [-27.4, 5.8, -8], .3, -27.4, .2),
+        ...SHOP_X.map((x, i) => S([x, 5.4, far], [x, 1.7 - (far - 18)*.06, F], [.7, 1, 1.3, 1.6, 1.95, 2.35][i], x + 1.5)),
         S([STATION_X - 1, 3.8, 24], [STATION_X - 1, 5.6, -8], 3, STATION_X, .6)];
     }else{
       const back = clamp(27/a, 16.8, 19), off = 1.9*clamp(a/1.6, .8, 1.25);
@@ -884,7 +889,7 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
     name.scale.set(h, h, 1);
     name.userData.home = [-vw/2 + pad*.8 + w/2, vh/2 - vh*Math.max(.1, H < 500 ? 72/H : 0) - h/2, vh];
   }
-  addEventListener("resize", frame); frame();
+  addEventListener("resize", () => { if(innerWidth !== W || canvas.clientHeight !== H) frame(); }); frame(); // a browser bar sliding away is no reason to redraw everything
 
   /* ---------- pointer ---------- */
   const ptr = {x:0, y:0, sx:0, sy:0, down:false, cx:0, cy:0};
@@ -892,14 +897,26 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
   const ray = new THREE.Raycaster(), hitMat = new THREE.MeshBasicMaterial({visible:false});
   const hits = SHOP_X.map((x, i) => { const m = new THREE.Mesh(new THREE.BoxGeometry(10, 8, 5), hitMat); m.position.set(x, 4, F - 1.5); m.userData.url = urls[i]; scene.add(m); return m; });
   const catHit = new THREE.Mesh(new THREE.BoxGeometry(2, 1.8, 1.2), hitMat); catHit.position.y = .8; cat.add(catHit);
-  const pick = e => { ray.setFromCamera(new THREE.Vector2(e.clientX/innerWidth*2 - 1, 1 - e.clientY/innerHeight*2), camera); return ray.intersectObjects([catHit, ...hits], false)[0]?.object; };
+  const pick = e => { ray.setFromCamera(new THREE.Vector2(e.clientX/innerWidth*2 - 1, 1 - e.clientY/H*2), camera); return ray.intersectObjects([catHit, ...hits], false)[0]?.object; };
   const bubble = document.getElementById("meow");
   const hop = () => { if(me.ride || me.down || hold) return; if(me.ground){ me.vy = me.swim ? 13 : 8.6; me.ground = false; onSound("jump"); } };
   canvas.addEventListener("pointermove", e => { if(!playing) canvas.style.cursor = pick(e) ? "pointer" : ""; });
   canvas.addEventListener("click", e => { if(playing) return; const o = pick(e); if(!o) return; if(o === catHit){ hop(); me.meow = 1.4; onSound("meow"); } else open(o.userData.url, "_blank", "noopener"); });
   // mouse: drag to look round. Touch: the first finger is a stick, anywhere on screen.
-  canvas.addEventListener("pointerdown", e => { if(playing && !ptr.down){ ptr.down = true; ptr.id = e.pointerId; ptr.touch = e.pointerType !== "mouse"; ptr.ox = ptr.cx = e.clientX; ptr.oy = ptr.cy = e.clientY; canvas.setPointerCapture(e.pointerId); } });
-  canvas.addEventListener("pointermove", e => { if(playing && ptr.down && !ptr.touch){ if(me.ride){ me.look -= e.movementX*.006; me.lookT = 1.2; } else me.yawT -= e.movementX*.006; me.pitch = clamp(me.pitch + e.movementY*.004, .08, 1.05); } });
+  const eye = {on:false, id:-1, x:0, y:0}, stick = document.getElementById("stick"), knob = stick.firstElementChild, RUN = 74; let held = "";
+  const look = (dx, dy) => { if(me.ride){ me.look -= dx; me.lookT = 1.2; } else me.yawT -= dx; me.pitch = clamp(me.pitch + dy, .08, 1.05); };
+  canvas.addEventListener("pointerdown", e => { if(playing && e.pointerType !== "mouse" && !eye.on && (e.clientX > W*.58 || ptr.down)){ Object.assign(eye, {on:true, id:e.pointerId, x:e.clientX, y:e.clientY}); canvas.setPointerCapture(e.pointerId); } });
+  canvas.addEventListener("pointermove", e => { if(playing && eye.on && e.pointerId === eye.id){ look((e.clientX - eye.x)*.0085, (e.clientY - eye.y)*.0055); eye.x = e.clientX; eye.y = e.clientY; } });
+  /* the stick rests in its corner, jumps under the thumb, and follows if the thumb slides too far */
+  function thumb(){
+    const on = ptr.down && ptr.touch; let dx = 0, dy = 0, far = 0;
+    if(on){ dx = ptr.cx - ptr.ox; dy = ptr.cy - ptr.oy; far = Math.hypot(dx, dy); if(far > 88){ ptr.ox += dx*(1 - 88/far); ptr.oy += dy*(1 - 88/far); dx *= 88/far; dy *= 88/far; far = 88; } }
+    const now = on ? `${ptr.ox | 0},${ptr.oy | 0},${dx | 0},${dy | 0}` : ""; if(now === held) return; held = now;
+    stick.classList.toggle("on", on); stick.classList.toggle("run", far > RUN); const k = far > 44 ? 44/far : 1; knob.style.transform = on ? `translate(${dx*k}px,${dy*k}px)` : "";
+    stick.style.transform = on ? `translate(${ptr.ox - stick.offsetLeft - stick.offsetWidth/2}px,${ptr.oy - stick.offsetTop - stick.offsetHeight/2}px)` : "";
+  }
+  canvas.addEventListener("pointerdown", e => { if(playing && !ptr.down && e.pointerId !== eye.id){ ptr.down = true; ptr.id = e.pointerId; ptr.touch = e.pointerType !== "mouse"; ptr.ox = ptr.cx = e.clientX; ptr.oy = ptr.cy = e.clientY; canvas.setPointerCapture(e.pointerId); } });
+  canvas.addEventListener("pointermove", e => { if(playing && ptr.down && !ptr.touch) look(e.movementX*.006, e.movementY*.004); });
   const jump = document.getElementById("jump"), rideBtn = document.getElementById("ride"); let brake = false;
   jump.addEventListener("pointerdown", e => { e.preventDefault(); brake = !!me.ride; hop(); }); ["pointerup", "pointercancel", "pointerleave"].forEach(n => jump.addEventListener(n, () => brake = false));
   /* going in and out: a blink of dark, then the other side of the door */
@@ -915,7 +932,7 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
     } setTimeout(() => { fade.classList.remove("on"); passing = false; }, 90); }, 230);
   }
   const use = () => { if(passing || me.down || hold) return; if(!me.ride && doorway && !(rides?.near() && !me.inside && Math.hypot(rides.near().x - me.x, rides.near().z - me.z) < Math.hypot(doorway.x - me.x, doorway.z - me.z))) pass(); else rides?.use(); }; rideBtn.addEventListener("click", () => { use(); document.getElementById("playClose").focus({preventScroll:true}); });
-  ["pointerup", "pointercancel"].forEach(n => addEventListener(n, e => { if(e.pointerId === ptr.id) ptr.down = false; }));
+  ["pointerup", "pointercancel"].forEach(n => addEventListener(n, e => { if(e.pointerId === ptr.id) ptr.down = false; if(e.pointerId === eye.id){ eye.on = false; eye.id = -1; } }));
   const keys = {}; addEventListener("keyup", e => keys[e.code] = false); addEventListener("blur", () => { for(const k in keys) keys[k] = false; });
   addEventListener("keydown", e => { if(!playing) return; if(rides?.map.open){ if(e.code === "KeyM" && !e.repeat) rides.map.show(false); return; } if(e.code === "KeyM" && !e.repeat){ for(const k in keys) keys[k] = false; ptr.down = false; rides?.map.show(true); return; } if(e.code === "KeyE" && !e.repeat) use(); keys[e.code] = true; if(e.code.startsWith("Arrow") || (e.code === "Space" && document.activeElement?.id !== "playClose")) e.preventDefault(); });
   // the exit button has focus while playing; space still means jump
@@ -970,7 +987,7 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
   const HOME = {x:-14, y:0, z:1.2, vx:0, vz:0, vy:0, floor:0, ground:true, swim:false, face:0, aim:0, yaw:0, yawT:0, pitch:.3, dist:6.4, want:6.4, clear:0, lift:0, look:0, lookT:0, down:0, safe:0, roll:0, tx:0, tz:0, show:null, on:null, inside:null};
   const home = document.getElementById("home"); home.addEventListener("click", () => { rides?.leave(true); leaveRoom(); Object.assign(me, HOME); home.hidden = true; document.getElementById("playClose").focus(); });
   function play(on){
-    playing = on; setEco(eco.level); eco.t = -2; farHills.visible = parked.visible = !on; home.hidden = true; playT = 6;
+    playing = on; setEco(eco.level); eco.t = -1.5; farHills.visible = parked.visible = paving.visible = !on; eye.on = false; if(touch){ scene.fog.near = on ? 34 : 46; scene.fog.far = on ? FAR : 300; paneMat.uniforms.reach.value = on ? FAR*.86 : 1e5; } home.hidden = true; playT = 6;
     sea.position.set(60, SEA, -181); sea.scale.y = on ? 3 : 1;
     const sc = sun.shadow.camera, e = on ? 42 : 26; sc.left = -e; sc.right = e; sc.top = on ? 42 : 20; sc.bottom = on ? -42 : -16; sc.far = on ? 160 : 110; sc.updateProjectionMatrix(); canvas.style.cursor = ""; fish.forEach(f => f.visible = on); across.visible = ring.visible = on; clouds.forEach(c => c.m.visible = !on); site.hidden = true; near = -1; ptr.down = false; for(const k in keys) keys[k] = false;
     camera.fov = on ? (narrow ? 68 : 54) : 35; camera.updateProjectionMatrix();
@@ -1013,7 +1030,7 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
   function tick(now){
     raf = requestAnimationFrame(tick);
     if(document.hidden) { last = now; return; }
-    if(playing && eco.on && !rides.map.open) pace(now - last); if(eco.level && playing) renderer.shadowMap.needsUpdate = !(tock = !tock);
+    if(eco.on && !rides?.map.open) pace(now - last); if(eco.level || touch) renderer.shadowMap.needsUpdate = !(tock = !tock);
     const dt = clamp((now - last)/1000, 0, .05); last = now; clock += dt; const t = reduce ? 8.6 : clock;
 
     /* scroll position to camera, hour and cat */
@@ -1021,14 +1038,14 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
     let goalT;
     if(playing){
       let ax = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0), az = (keys.ArrowUp || keys.KeyW ? 1 : 0) - (keys.ArrowDown || keys.KeyS ? 1 : 0);
-      if(ptr.down && ptr.touch){ const dx = (ptr.cx - ptr.ox)/60, dy = (ptr.oy - ptr.cy)/60, m = Math.hypot(dx, dy); if(m > .15){ const k = Math.min(1, m)/m; ax = dx*k; az = dy*k; } }
+      thumb(); if(ptr.down && ptr.touch){ const dx = (ptr.cx - ptr.ox)/50, dy = (ptr.oy - ptr.cy)/50, m = Math.hypot(dx, dy); if(m > .15){ const k = Math.min(1, m)/m; ax = dx*k; az = dy*k; } }
       const m = Math.hypot(ax, az); if(m > 1 && !me.ride){ ax /= m; az /= m; }
-      const ease = rate => 1 - Math.exp(-dt*rate), was = me.ride, dragging = ptr.down && !ptr.touch;
+      const ease = rate => 1 - Math.exp(-dt*rate), was = me.ride, dragging = ptr.down && !ptr.touch || eye.on;
       me.safe = Math.max(rides.map.open || passing ? .5 : 0, me.safe - dt); if(hold){ ax = az = 0; me.safe = Math.max(me.safe, .5); hold = Math.max(0, hold - dt); me.yawT = lerp(me.yawT, me.yaw + Math.atan2(Math.cos(me.yaw), Math.sin(me.yaw)), 1 - Math.exp(-dt*5)); me.pitch = lerp(me.pitch, .1, 1 - Math.exp(-dt*4)); } if(passing) ax = az = 0; city.turn(t); if(keys.Space) hop();
       if(!me.ride){
         // yaw 0 looks down the street, along +x. Steering sideways swings the camera round with you.
         if(!dragging && !me.down) me.yawT -= ax*1.75*dt; me.yaw += (me.yawT - me.yaw)*ease(20);
-        const c = Math.cos(me.yaw), n = Math.sin(me.yaw), fast = keys.ShiftLeft || keys.ShiftRight || (ptr.down && ptr.touch && Math.hypot(ptr.cx - ptr.ox, ptr.cy - ptr.oy) > 115), pace = me.swim ? 6 : fast ? 13 : 8.4;
+        const c = Math.cos(me.yaw), n = Math.sin(me.yaw), fast = keys.ShiftLeft || keys.ShiftRight || (ptr.down && ptr.touch && Math.hypot(ptr.cx - ptr.ox, ptr.cy - ptr.oy) > RUN), pace = me.swim ? 6 : fast ? 13 : 8.4;
         if(me.down){ if(me.ground || me.swim){ const k = Math.exp(-dt*(me.swim ? 2 : 4)); me.vx *= k; me.vz *= k; me.down -= dt; if(me.down <= 0){ me.down = 0; me.safe = 1.3; } } }
         else { const q = ease(me.ground ? m > .1 ? 7.5 : 10 : 2.6); me.vx = lerp(me.vx, (c*az + n*ax)*pace, q); me.vz = lerp(me.vz, (-n*az + c*ax)*pace, q); }
         const x0 = me.x, z0 = me.z; me.x += (me.vx + (me.on?.vx || 0))*dt; me.z += (me.vz + (me.on?.vz || 0))*dt;
@@ -1145,7 +1162,8 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
     onEnv({tod, sea:playing ? clamp(1 - shore(me.x, me.z)/38, 0, 1) : 1 - smooth(4, 40, L.x)*.9, bell:trainDue ? near01(CX, -8, 60) : 0, rail:express.visible ? near01(express.position.x, TRACK_Z, 42) : 0, motor:sat ? .25 + .75*Math.min(1, Math.abs(sat.f || 0)/sat.spec.top) : 0, deep:sat && sat.kind !== "scooter"});
 
     // outlines thinner than a hair on the horizon are not worth drawing twice
-    if((tileT = (tileT + 1) % 8) === 0) for(const m of TILES){ const b = m.geometry.boundingSphere, d = Math.hypot(b.center.x - camera.position.x, b.center.z - camera.position.z) - b.radius; m.children[0].visible = d < (playing ? 95 : 220); }
+    if((tileT = (tileT + 1) % 8) === 0) for(const m of TILES){ const b = m.geometry.boundingSphere, d = Math.hypot(b.center.x - camera.position.x, b.center.z - camera.position.z) - b.radius; m.children[0].visible = d < (playing ? touch ? 60 : 95 : 220); if(touch) m.visible = !playing || d < FAR; }
+    if(touch && tileT === 2){ for(const m of PLAIN){ const b = m.geometry.boundingSphere; m.visible = !playing || Math.hypot(b.center.x - camera.position.x, b.center.z - camera.position.z) - b.radius < FAR; } cityGroup.visible = !playing || camera.position.x > 285 - FAR; } // all of it already lost in the haze
     if(tileT === 4) for(const m of specks) m.visible = !playing || Math.hypot(m.position.x - camera.position.x, m.position.z - camera.position.z) < m.userData.seen;
     renderer.render(scene, camera);
   }

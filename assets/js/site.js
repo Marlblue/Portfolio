@@ -1,6 +1,8 @@
 /* Page behaviour: scrolling, and handing the scroll position to the town. */
 const WIN = "All 20 found. The cat is very full.";
-const TOUCH = "Drag to walk, further to run. Six parcels, six shops: follow the yellow light.";
+const TOUCH = "Left thumb walks, push further to run. Right thumb looks around. Follow the yellow light.";
+/* a short buzz, where the phone can */
+const BUZZ = {hit:60, train:120, parcel:[30, 40, 60], end:[40, 60, 40, 60, 120], paid:40, wet:30};
 /* what play mode calls out */
 const SHOUT = {
   hit:"Ouch!", train:"Mind the train!", wet:"Splash!", sorry:"Sorry!", start:"Delivery! Follow the light", late:"Too late!", arrived:"You made it!",
@@ -14,6 +16,7 @@ let toastT, tipT, drifted = false;
 function say(kind, v){
   const ride = document.getElementById("ride"), jump = document.getElementById("jump");
   if(VERB[kind]){ const on = kind === "riding"; ride.firstElementChild.textContent = VERB[kind]; jump.textContent = on ? "Drift" : "Jump"; if(on && !drifted){ drifted = true; const tip = document.getElementById("tip"); tip.textContent = matchMedia("(pointer: coarse)").matches ? "Hold Drift in a corner, then let go for a boost." : "Hold Space in a corner to drift, then let go for a boost."; tip.hidden = false; clearTimeout(tipT); tipT = setTimeout(() => tip.hidden = true, 6000); } return; }
+  if(BUZZ[kind] && !reduce) navigator.vibrate?.(BUZZ[kind]);
   const el = document.getElementById("toast"), s = SHOUT[kind]; el.textContent = typeof s === "function" ? s(v) : s; el.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove("on"), 1700);
 }
 function showJob(job){
@@ -115,7 +118,7 @@ try{
 }catch(err){
   // No WebGL: the page still reads as a page, on a plain sky.
   console.warn("Town could not start:", err);
-  document.getElementById("playOpen").parentElement.remove();
+  document.getElementById("playOpen").parentElement.remove(); document.getElementById("playHero").remove();
 }
 
 openCrossing();
@@ -127,7 +130,9 @@ if(town){
   let visit = 0;
   const pack = document.getElementById("pack"), boxes = [...pack.querySelectorAll(".p-box")], fade = document.getElementById("fade");
   const frames = async n => { while(n--) await new Promise(requestAnimationFrame); }, wait = ms => new Promise(r => setTimeout(r, ms));
-  const start = async () => {
+  const coarse = matchMedia("(pointer: coarse)").matches; let from = open;
+  const start = async e => {
+    from = e?.currentTarget || open; if(coarse) root.requestFullscreen?.({navigationUI:"hide"}).catch(() => {}); // the whole phone, where the browser allows it
     const mine = ++visit, here = () => mine === visit;
     root.classList.add("playing"); root.style.overflow = "hidden"; main.inert = true; lenis?.stop(); tip.hidden = true;
     if(town.ready){ // been here before: a short cut to dark
@@ -135,7 +140,7 @@ if(town){
       town.play(true); await frames(4); if(!here()) return;
       fade.classList.remove("on");
     }else if(!await load(here)) return;
-    close.focus(); tip.textContent = matchMedia("(pointer: coarse)").matches ? TOUCH : keysTip; tip.hidden = false; clearTimeout(tipT); tipT = setTimeout(() => tip.hidden = true, 11000);
+    close.focus(); tip.textContent = coarse ? TOUCH : keysTip; tip.hidden = false; clearTimeout(tipT); tipT = setTimeout(() => tip.hidden = true, 11000);
   };
   /* The first time, the rest of the town has to be built. Meanwhile the cat loads up: each parcel on its back is a sixth of the work. */
   async function load(here){
@@ -153,11 +158,12 @@ if(town){
     if(!root.classList.contains("playing")) return;
     visit++; fade.classList.remove("on"); pack.hidden = true;
     root.classList.remove("playing"); root.style.overflow = ""; main.inert = false; lenis?.start();
-    town.play(false); town.run(true); open.focus();
+    town.play(false); town.run(true); if(document.fullscreenElement) document.exitFullscreen().catch(() => {}); from.focus({preventScroll:true});
   };
   // a head start, unseen, for anyone about to press it
   ["pointerenter", "focus"].forEach(e => open.addEventListener(e, () => { if(!root.classList.contains("loading")) town.build().catch(() => {}); }));
-  open.addEventListener("click", start); close.addEventListener("click", stop);
+  document.getElementById("world").addEventListener("pointerdown", () => { if(coarse && root.classList.contains("playing") && tip.textContent === TOUCH) setTimeout(() => { if(tip.textContent === TOUCH) tip.hidden = true; }, 2500); }); // read it, tried it, gone
+  document.getElementById("playHero").addEventListener("click", start); open.addEventListener("click", start); close.addEventListener("click", stop);
   addEventListener("keydown", e => { if(!root.classList.contains("playing")) return;
     const site = document.getElementById("site");
     const atlas = document.getElementById("atlas"), mapOpen = document.getElementById("mapOpen"), inMap = !atlas.hidden;
