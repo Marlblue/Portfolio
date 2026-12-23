@@ -9,6 +9,9 @@
 <script>/* the crossing only closes when scripts can open it again */
 document.documentElement.classList.add("loading");setTimeout(()=>document.documentElement.classList.remove("loading"),20000)</script>
 <link rel="modulepreload" href="assets/js/town.js">
+<link rel="modulepreload" href="assets/js/rides.js">
+<link rel="modulepreload" href="assets/js/city.js">
+<link rel="modulepreload" href="assets/js/map.js">
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js">
 <link rel="preload" href="assets/fonts/dela-gothic-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
@@ -84,11 +87,23 @@ document.documentElement.classList.add("loading");setTimeout(()=>document.docume
 
 <div class="play" id="play" role="dialog" aria-modal="true" aria-label="Play as the cat">
   <div class="hud"><div class="chip score"><svg width="26" height="18" viewBox="0 0 30 20" aria-hidden="true"><path d="M20 10 28 3v14ZM2 10c4-9 15-9 19 0-4 9-15 9-19 0Z" fill="#e59a3c" stroke="#18204a" stroke-width="2" stroke-linejoin="round"/><circle cx="8" cy="8.500" r="1.500" fill="#18204a"/></svg><span aria-live="polite" id="score">0 / 20</span></div>
+  <div class="chip job" id="job" hidden><b></b><span></span></div>
   <div class="hud-right"><div class="chip"><button class="sound" type="button" aria-pressed="false" aria-label="Sound"><svg width="22" height="20" viewBox="0 0 26 24" aria-hidden="true"><path d="M3 9v6h4l6 5V4L7 9Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path class="waves" d="M17 8.5a5 5 0 0 1 0 7M20 5.500a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"/><path class="mute" d="m17 9 6 6m0-6-6 6" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"/></svg></button></div><button class="btn" type="button" id="playClose" data-i18n="play.exit">Exit</button></div></div>
   <a class="btn go site" id="site" target="_blank" rel="noopener" hidden><span></span><kbd>Enter</kbd></a>
   <button class="btn site" id="home" type="button" data-i18n="play.home" hidden>Back to town</button>
+  <div class="fade" id="fade"></div>
+  <button class="map" id="mapOpen" type="button" aria-label="Open the map"><canvas id="map" width="520" height="350"></canvas><kbd>M</kbd></button>
+  <p class="toast" id="toast" role="status"></p>
+  <button class="btn go ride" id="ride" type="button" hidden><span>Ride</span><kbd>E</kbd></button>
   <button class="btn jump" id="jump" type="button" data-i18n="play.jump">Jump</button>
-  <p class="tip" id="tip" data-i18n="play.tip">Arrow keys or WASD to walk, space to jump, drag to look around. Go anywhere, find 20 taiyaki.</p>
+  <p class="tip" id="tip" data-i18n="play.tip">Arrow keys or WASD to walk, Shift to run, Space to jump, E to ride or go indoors, M for the map. Follow the yellow light to start a delivery, or go anywhere and find 20 taiyaki.</p>
+  <div class="atlas" id="atlas" role="dialog" aria-modal="true" aria-labelledby="atlasTitle" hidden>
+    <canvas id="atlasMap"></canvas>
+    <p class="atlas-title sub" id="atlasTitle" data-i18n="map.title">Choose where to go</p>
+    <ul class="atlas-key"><li><i style="background:#e2452f"></i><span data-i18n="map.shop">My projects</span></li><li><i style="background:#ffc928"></i><span data-i18n="map.job">Delivery</span></li><li><i style="background:#fff"></i><span data-i18n="map.ride">Vehicles</span></li><li><i style="background:#f29a3a"></i>Taiyaki</li></ul>
+    <div class="atlas-zoom"><button class="btn" type="button" id="zoomIn" aria-label="Zoom in">+</button><button class="btn" type="button" id="zoomOut" aria-label="Zoom out">&minus;</button></div>
+    <button class="btn atlas-close" type="button" id="atlasClose"><span data-i18n="map.close">Close</span><kbd>M</kbd></button>
+  </div>
 </div>
 
 <script src="https://unpkg.com/lenis@1.1.13/dist/lenis.min.js" defer></script>

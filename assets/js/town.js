@@ -2,6 +2,8 @@
    x runs along the street, +z comes towards the camera, y is up.
    The camera travels along x as the page scrolls, and the day passes with it. */
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"; // full address, so it can be preloaded safely
+import { createRides } from "./rides.js";
+import { buildCity, buildRoom, cityHeight, nearRoad, ROOM } from "./city.js";
 
 const DISPLAY = '"Dela Gothic", sans-serif';
 const SHOP_X = [24, 40, 56, 72, 88, 104];
@@ -29,7 +31,7 @@ function facets(geo){
   known.set(geo, f = {p, n, meet}); return f;
 }
 class Batch{
-  constructor(){ this.p = []; this.n = []; this.c = []; this.o = []; this.s = []; this.sway = 0; this.grow = false; }
+  constructor(faces = new Map()){ this.faces = faces; this.p = []; this.n = []; this.c = []; this.o = []; this.s = []; this.sway = 0; this.grow = false; }
   add(geo, color, m){
     const f = facets(geo), n = f.p.length, col = new THREE.Color(color), e = (m || IDENTITY).elements;
     NM.getNormalMatrix(m || IDENTITY); const q = NM.elements;
@@ -64,8 +66,23 @@ const M = (x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) =>
   new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(sx, sy, sz));
 const BOX = new THREE.BoxGeometry(1, 1, 1), BALL = new THREE.IcosahedronGeometry(1, 3), CYL = new THREE.CylinderGeometry(1, 1, 1, 14), CONE = new THREE.ConeGeometry(1, 1, 14);
 const GABLE = (() => { const s = new THREE.Shape(); s.moveTo(-.5, 0); s.lineTo(.5, 0); s.lineTo(0, 1); s.closePath(); const g = new THREE.ExtrudeGeometry(s, {depth:1, bevelEnabled:false}); g.translate(0, 0, -.5); return g; })();
+const WEDGE = (() => { const s = new THREE.Shape(); s.moveTo(-.5, 0); s.lineTo(.5, 0); s.lineTo(.5, 1); s.closePath(); const g = new THREE.ExtrudeGeometry(s, {depth:1, bevelEnabled:false}); g.translate(0, 0, -.5); return g; })();
 // y is always the underside of the part
-const box = (b, x, y, z, w, h, d, c, ry = 0, rx = 0, rz = 0) => b.add(BOX, c, M(x, y + h/2, z, rx, ry, rz, w, h, d));
+/* Two faces in the same plane flicker, because the graphics card cannot tell which is in front. So an upright box whose
+   face would land on (or within 5 mm of) one already there, in another colour, is grown until it stands 6 mm proud. */
+const GAP = .006, NEARLY = .0055;
+function proud(faces, x, y, z, w, h, d, c){
+  const lo = [x - w/2, y, z - d/2], hi = [x + w/2, y + h, z + d/2], KEY = 50;
+  for(let k = 0; k < 3; k++) for(const s of [1, -1]){
+    if(k === 1 && s < 0 && y < .3) continue; // undersides on the ground are never seen
+    const u = (k + 1) % 3, v = (k + 2) % 3, end = s > 0 ? hi : lo, at = p => `${k}${s}${p}`;
+    for(let n = 0, moved = true; moved && n < 12; n++){ moved = false; const g = Math.round(end[k]*KEY);
+      for(let q = g - 1; q <= g + 1; q++) for(const f of faces.get(at(q)) || []) if(f[5] !== c && Math.abs(f[0] - end[k]) < NEARLY && f[1] < hi[u] - .002 && f[2] > lo[u] + .002 && f[3] < hi[v] - .002 && f[4] > lo[v] + .002){ end[k] = f[0] + s*GAP; moved = true; } }
+  }
+  for(let k = 0; k < 3; k++) for(const s of [1, -1]){ const u = (k + 1) % 3, v = (k + 2) % 3, p = s > 0 ? hi[k] : lo[k], id = `${k}${s}${Math.round(p*KEY)}`; let l = faces.get(id); if(!l) faces.set(id, l = []); l.push([p, lo[u], hi[u], lo[v], hi[v], c]); }
+  return M((lo[0] + hi[0])/2, (lo[1] + hi[1])/2, (lo[2] + hi[2])/2, 0, 0, 0, hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
+}
+const box = (b, x, y, z, w, h, d, c, ry = 0, rx = 0, rz = 0) => b.add(BOX, c, ry || rx || rz ? M(x, y + h/2, z, rx, ry, rz, w, h, d) : proud(b.faces, x, y, z, w, h, d, c));
 const cyl = (b, x, y, z, r, h, c, rx = 0, rz = 0) => b.add(CYL, c, M(x, y + (rx || rz ? 0 : h/2), z, rx, 0, rz, r, h, r));
 const ball = (b, x, y, z, r, c, sy = 1, sx = 1, sz = 1) => b.add(BALL, c, M(x, y, z, 0, 0, 0, r*sx, r*sy, r*sz));
 // roof with the ridge along x (or along z when turned)
@@ -142,8 +159,9 @@ function sign(text, w, h, {bg = "#fff", fg = "#18204a", edge = "#18204a", vertic
 // hand the browser a frame, so the loading screen keeps moving while the town goes up
 const breathe = () => new Promise(r => requestAnimationFrame(() => setTimeout(r)));
 
-export async function createTown({canvas, progress, reduce, urls, onScore, onSound = () => {}, onEnv = () => {}}){
+export async function createTown({canvas, progress, reduce, urls, projects = [], onScore, onSound = () => {}, onEnv = () => {}, onSay = () => {}, onJob = () => {}}){
   const renderer = new THREE.WebGLRenderer({canvas, antialias:true, powerPreference:"high-performance"});
+  renderer.debug.checkShaderErrors = false; // asking for errors makes the page wait on every shader
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0xa9dcfb, 46, 300);
@@ -240,7 +258,7 @@ export async function createTown({canvas, progress, reduce, urls, onScore, onSou
   sea.rotation.x = -Math.PI/2; sea.position.set(60, -2.2, -181); scene.add(sea);
 
   /* ---------- the town ---------- */
-  let T = new Batch(), G = new Batch(), panes = []; // T has outlines, G does not
+  let T = new Batch(), G = new Batch(T.faces), panes = []; // T has outlines, G does not
   const C = {road:0x737b98, line:0xf4f6ff, walk:0xc9cede, curb:0xe6e9f4, grass:0x6fc24a, grass2:0x4fa63f, leaf:0x3f9a3d, leaf2:0x62bb45, trunk:0x8a5a3c,
     pole:0xaab0c0, dark:0x343b63, metal:0x98a4bd, wood:0xb97a45, cream:0xfff0cf, white:0xfbfcff, red:0xe2452f, yellow:0xffc928, navy:0x26367f, concrete:0xc3c9da};
   let signs = new THREE.Group(); scene.add(signs);
@@ -343,7 +361,7 @@ export async function createTown({canvas, progress, reduce, urls, onScore, onSou
   const arm = new THREE.Group(); { const b = new Batch(); for(let i = 0; i < 9; i++) box(b, -.35 - i*.62, -.06, 0, .62, .13, .1, i % 2 ? C.dark : C.yellow); arm.add(b.build(toon, ink)); }
   arm.position.set(CX + 3.05, 1.15, -7.7); scene.add(arm); box(T, CX + 3.2, 0, -7.7, .5, 1.35, .5, C.yellow);
   put(sign("止まれ", 1.5, 1.3, {draw:(g, W, H) => { g.clearRect(0, 0, W, H); g.beginPath(); g.moveTo(10, 14); g.lineTo(W - 10, 14); g.lineTo(W/2, H - 10); g.closePath(); g.fillStyle = "#e2452f"; g.fill(); g.lineWidth = 14; g.strokeStyle = "#fff"; g.lineJoin = "round"; g.stroke(); g.fillStyle = "#fff"; g.font = `${H*.23}px ${DISPLAY}`; g.fillText("止まれ", W/2, H*.3); }, round:.01}), CX - 2.3, 3.1, -1.5);
-  cyl(T, CX - 2.3, 0, -1.62, .06, 3.8, C.metal); block(CX - 2.3, -1.6, .14, .14, 4);
+  cyl(T, CX - 2.3, 0, -1.62, .07, 3.8, C.metal); block(CX - 2.3, -1.6, .14, .14, 4);
   { const t = new THREE.Shape(); t.moveTo(-.7, .6); t.lineTo(.7, .6); t.lineTo(0, -.6); t.closePath(); const m = new THREE.Mesh(new THREE.ShapeGeometry(t), new THREE.MeshBasicMaterial({color:0x8c96b4})); m.rotation.y = Math.PI; m.position.set(CX - 2.3, 3.1, -1.51); scene.add(m); }
 
   // open stretch: rail, flowers, bench, bus stop feel
@@ -367,7 +385,8 @@ export async function createTown({canvas, progress, reduce, urls, onScore, onSou
   await breathe();
   /* ---------- six projects, six buildings ---------- */
   const F = -1.7; // shop fronts
-  const awning = (x, y, w, c1, c2, n = 10, z = F) => { for(let i = 0; i < n; i++) box(T, x - w/2 + w*(i + .5)/n, y, z + .62, w/n, .1, 1.5, i % 2 ? c1 : c2, 0, .42); for(let i = 0; i < n; i++) box(G, x - w/2 + w*(i + .5)/n, y - .55, z + 1.3, w/n*.98, .32, .05, i % 2 ? c1 : c2); };
+  const shades = []; // awnings the play camera has to stay under or in front of
+  const awning = (x, y, w, c1, c2, n = 10, z = F) => { shades.push([x, w, z]); for(let i = 0; i < n; i++) box(T, x - w/2 + w*(i + .5)/n, y, z + .62, w/n, .1, 1.5, i % 2 ? c1 : c2, 0, .42); for(let i = 0; i < n; i++) box(G, x - w/2 + w*(i + .5)/n, y - .55, z + 1.3, w/n*.98, .32, .05, i % 2 ? c1 : c2); };
   const pot = (x, z, s = 1) => { block(x, z, .5*s, .5*s, 1.25*s); cyl(T, x, .1, z, .24*s, .4*s, 0xc9694a); ball(T, x, .1 + .75*s, z, .38*s, C.leaf); ball(T, x + .12, .1 + 1.02*s, z + .08, .26*s, C.leaf2); };
   const ac = (x, y, z) => { box(T, x, y, z + .25, 1, .7, .5, C.white); T.add(CYL, C.metal, M(x - .15, y + .35, z + .5, Math.PI/2, 0, 0, .26, .06, .26)); };
   const door = (x, w, c) => { box(T, x, .1, F + .06, w + .24, 2.5, .16, c); [-1, 1].forEach(s => pane(x + s*w/4, 1.3, F + .15, w/2 - .1, 2.2)); };
@@ -451,7 +470,7 @@ export async function createTown({canvas, progress, reduce, urls, onScore, onSou
     [-3, 0, 3].forEach(o => win(x + o, 4.5, F, 1.8, .85, C.white, 0));
     win(x - 1.8, .5, F, 4.7, 2.3, C.navy, 0); door(x + 2.7, 1.8, C.navy);
     const tee = (cx, cy, z, s, c) => { box(T, cx, cy - .5*s, z, .62*s, .9*s, .08, c); box(T, cx - .42*s, cy + .06*s, z, .36*s, .28*s, .08, c, 0, 0, .5); box(T, cx + .42*s, cy + .06*s, z, .36*s, .28*s, .08, c, 0, 0, -.5); };
-    [[-3.3, C.white], [-2.3, C.yellow], [-1.3, 0x35b3a8], [-.3, C.red]].forEach(([o, c]) => tee(x + o, 1.7, F + .2, .95, c)); box(T, x - 1.8, 2.42, F + .22, 4.4, .05, .05, C.dark);
+    [[-3.3, C.white], [-2.3, C.yellow], [-1.3, 0x35b3a8], [-.3, C.red]].forEach(([o, c], i) => tee(x + o, 1.7, F + .2 + i%2*.012, .95, c)); box(T, x - 1.8, 2.42, F + .22, 4.4, .05, .05, C.dark);
     // a very large shirt on the roof
     tee(x + 1.6, 7.35, F - .6, 2.7, C.white); put(sign("NM", 1, .62, {edge:null, fg:"#e2452f", size:.85}), x + 1.6, 7.3, F - .54);
     [x + .7, x + 2.5].forEach(k => box(T, k, 5.9, F - .8, .1, 1.2, .1, C.metal));
@@ -501,7 +520,7 @@ export async function createTown({canvas, progress, reduce, urls, onScore, onSou
   });
   function buildPanes(list){
     const p = [], uv = [], sd = [], r = rng(5);
-    for(const [x, y, z, w, h, dir = 1] of list){ const a = [[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]], q = r(); for(const [i, j] of a){ p.push(x + i*dir*w/2, y + j*h/2, z); uv.push((i + 1)/2, (j + 1)/2); sd.push(q); } }
+    for(const [x, y, z, w, h, dir = 1, side] of list){ const a = [[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]], q = r(); for(const [i, j] of a){ side ? p.push(x, y + j*h/2, z + i*dir*w/2) : p.push(x + i*dir*w/2, y + j*h/2, z); uv.push((i + 1)/2, (j + 1)/2); sd.push(q); } }
     const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(p, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute("seed", new THREE.Float32BufferAttribute(sd, 1));
     return new THREE.Mesh(g, paneMat);
   }
@@ -510,11 +529,12 @@ export async function createTown({canvas, progress, reduce, urls, onScore, onSou
   /* ====================================================================
      The open town. Only needed once someone plays, so it is built on first use.
      The land is one height grid: what you see is exactly what the cat walks on. */
-  const SEA = -2.2, GX = -200, GZ = -135, STEP = 2.5, NX = 209, NZ = 119;
-  const HILLS = [[66, -68, 30, 9], [108, -71, 31, 12], [150, -68, 30, 9], [196, -64, 33, 12], [20, 84, 38, 12], [74, 90, 34, 10], [124, 82, 36, 13], [180, 80, 36, 11], [-30, 88, 30, 8], [-84, 84, 38, 14], [232, 70, 26, 8]];
+  const SEA = -2.2, GX = -260, GZ = -140, STEP = 2.5, NX = 325, NZ = 125;
+  const HILLS = [[66, -68, 30, 9], [108, -71, 31, 12], [150, -68, 30, 9], [196, -64, 33, 12], [20, 84, 38, 12], [74, 90, 34, 10], [124, 82, 36, 13], [180, 80, 36, 11], [-30, 88, 30, 8], [-84, 84, 38, 14], [228, 78, 26, 8]];
   const ISLETS = [[-58, -205, 22, 6], [-30, -212, 14, 3.4], [2, -230, 30, 7]];
   const inside = (x, z, x0, x1, z0, z1, r) => { const dx = Math.abs(x - (x0 + x1)/2) - (x1 - x0)/2 + r, dz = Math.abs(z - (z0 + z1)/2) - (z1 - z0)/2 + r; return r - Math.hypot(Math.max(dx, 0), Math.max(dz, 0)) - Math.min(Math.max(dx, dz), 0); };
-  const shore = (x, z) => Math.max(inside(x, z, -160, 280, -17, 120, 14), inside(x, z, 12, 280, -97, 60, 14));
+  // rounded blocks of land, with a coastline that wanders in and out
+  const shore = (x, z) => 6 + 4*Math.sin(x*.043 + z*.021 + 1) + 2.4*Math.sin(z*.071 - x*.019) + 1.6*Math.sin(x*.11 + 2) + Math.max(inside(x, z, -160, 280, -17, 118, 40), inside(x, z, 12, 280, -97, 60, 34), inside(x, z, -222, -100, -17, 84, 36), inside(x, z, 200, 514, -92, 122, 44));
   const heights = new Float32Array(NX*NZ);
   for(let j = 0; j < NZ; j++) for(let i = 0; i < NX; i++){
     const x = GX + i*STEP, z = GZ + j*STEP; let y = -.1 - clamp(-shore(x, z)/16, 0, 1)*6;
@@ -527,21 +547,27 @@ export async function createTown({canvas, progress, reduce, urls, onScore, onSou
     return a + b <= 1 ? heights[k] + (heights[k + 1] - heights[k])*a + (heights[k + NX] - heights[k])*b
                       : heights[k + NX + 1] + (heights[k + NX] - heights[k + NX + 1])*(1 - a) + (heights[k + 1] - heights[k + NX + 1])*(1 - b);
   };
+  const RAMPS = [[-92, 10.4, 8, 3.2, 2.2, -1], [-72, 10.4, 8, 3.2, 2.2, 1], [188, 10.4, 8, 3.2, 2.2, 1]]; // x, z, length, width, height, which way it launches
   function surface(x, z){
+    if(x > 900) return 0; // indoors
     let y = land(x, z);
     if(x > -150 && x < 270 && z > -13.2 && z < 39.3) y = Math.max(y, z < -8.8 ? .02 : z < -1.6 ? .05 : z < .6 ? .12 : z < 8.7 ? 0 : .14);
     if(x > 14 && x < 204 && z > -78 && z < -13) y = Math.max(y, 0);
     for(const [a, b, r, h] of ISLETS){ const t = 1 - ((x - a)/r)**2 - ((z - b)/(r*.4))**2; if(t > 0) y = Math.max(y, -3 + h*Math.sqrt(t)); }
+    for(const [a, b, l, w, h, d] of RAMPS) if(Math.abs(x - a) < l/2 && Math.abs(z - b) < w/2) y = Math.max(y, .14 + h*((x - a)*d/l + .5));
+    if(x > 280) y = Math.max(y, cityHeight(x, z));
     return y;
   }
 
   const across = new THREE.Group(); across.visible = false; scene.add(across);
   const ring = new THREE.Group(); ring.visible = false; scene.add(ring);
-  let built = false;
+  let built = false, rides = null, city = null; const cityGroup = new THREE.Group(); across.add(cityGroup);
+  /* doors: where to stand, which way the front faces (+1 towards +z), and what is behind it */
+  const doors = [[0, "school"], [2.3, "cafe"], [0, "ramen"], [3.4, "workshop"], [1.7, "pharmacy"], [2.7, "merch"]].map(([o, kind], i) => ({x:SHOP_X[i] + o, z:-.6, face:1, kind, shop:i}));
   function openWorld(){
     built = true;
     const keep = [T, G, panes, signs, lampAt];
-    const fresh = () => { T = new Batch(); G = new Batch(); panes = []; signs = new THREE.Group(); lampAt = []; };
+    const fresh = () => { T = new Batch(); G = new Batch(T.faces); panes = []; signs = new THREE.Group(); lampAt = []; };
     const finish = to => { to.add(T.build(toon, ink, {cast:false}), G.build(toon, null, {cast:false}), signs, buildPanes(panes)); lampAt.forEach(([x, y, z, q]) => addGlow(wx(x), y, wz(z), q)); };
     const door2 = (x, z) => { box(T, x, .1, z, 1.5, 2.4, .16, C.wood); pane(x, 1.4, z + .1, 1, 1.6); };
 
@@ -551,12 +577,13 @@ export async function createTown({canvas, progress, reduce, urls, onScore, onSou
     {
     const r = rng(31), kinds = [["パン屋", 0xffe0b0, 0xc9694a, "#c9694a"], ["花屋", 0xe3f1dd, 0xf47c9d, "#d8447a"], ["本屋", 0xe9f0fb, 0x26367f, "#26367f"], ["魚屋", 0xd6ecf7, 0x2d6fe0, "#1f4fae"], ["猫カフェ", 0xfff0cf, 0x2f7f67, "#2f7f67"], ["銭湯", 0xf3e6da, 0x7d5f9c, "#5c4380"]];
     for(let sx = -40, i = 0; sx < 150; sx += 11.5, i++){
-      const x = -sx, shop = i % 3 !== 1, w = 8 + r()*1.4, h = shop ? 5.6 + (i % 2)*1 : 4.2, k = kinds[(i - Math.floor(i/3)) % 6];
+      const x = -sx, shop = i % 3 !== 1, w = 8 + r()*1.4, h = shop ? 5.6 + (i % 2)*1 : 4.2, k = kinds[(i - Math.floor((i + 1)/3)) % 6];
       box(T, x, 0, F - 2.6, w, h, 5.2, shop ? k[1] : walls[i % 4]);
       block(x, F - 2.6, w, 5.2, h + 1); [-2.4, 2.4].forEach(o => winBack(x + o, h - 1.75, F - 5.2, 1.5, 1.1));
       if(i % 2 && shop) box(T, x, h, F - 2.6, w + .5, .35, 5.6, k[2]); else roof(T, x, h, F - 2.6, w + .9, 2, 6.2, roofs[i % 5]);
       [-2.4, 0, 2.4].forEach(o => win(x + o, h - 1.75, F, 1.5, 1.1, C.white, 1));
-      if(shop){ win(x - 1.5, .6, F, 3.6, 1.9, k[2], 1); door(x + 2.2, 1.7, k[2]); awning(x, 2.95, w - .4, k[2], C.white, 10);
+      doors.push({x:-(x + (shop ? 2.2 : 1.6)), z:9.9, face:-1, kind:shop ? ["bakery", "florist", "books", "fish", "catcafe", "sento"][(i - Math.floor((i + 1)/3)) % 6] : "home", seed:i});
+      if(shop){ win(x - 1.5, .6, F, 3.6, 1.9, k[2], 1); door(x + 2.2, 1.7, k[2]); awning(x, 2.95, w - .4, k[2], C.white, 10); shades[shades.length - 1] = [-x, w, 8.06 - F];
         box(T, x + w/2 + .35, 2.7, F + .15, .8, 2.7, .12, C.white); put(sign(k[0], .72, 2.5, {vertical:true, fg:k[3]}), x + w/2 + .35, 4.05, F + .23);
         pot(x - w/2 + .4, F + .6, 1.1); }
       else { door(x + 1.6, 1.4, C.wood); win(x - 1.6, 1, F, 2, 1.3, C.white, 1); [-3, -2, 3.4].forEach(o => bush(x + o, F + .6, 1)); }
@@ -566,7 +593,7 @@ export async function createTown({canvas, progress, reduce, urls, onScore, onSou
     // rail along the track, where the shops usually hide it
     for(let wx = 14.5; wx < 112; wx += 3.1) box(T, -wx, 0, 17.1, .14, 1, .14, C.white); [.82, .42].forEach(y => box(T, -63, y, 17.1, 98, .1, .1, C.white));
     block(-63, 17.1, 98, .14, .95);
-    box(G, -60, -.3, -19.2, 420, .44, 22.4, C.grass); // lawns behind the shops
+    box(G, -60, -.3, -19.25, 420.1, .44, 22.5, C.grass); // lawns behind the shops
     box(G, 98, -.3, -4.9, 104, .44, 6.2, C.grass); box(G, -211.5, -.3, -4.9, 117, .44, 6.2, C.grass);
     }
     finish(south); turned = false;
@@ -584,9 +611,9 @@ export async function createTown({canvas, progress, reduce, urls, onScore, onSou
       const m = new THREE.Mesh(g, toon); m.receiveShadow = true; across.add(m); }
     // woods, on real ground, with gaps to run through
     const LEAF = new THREE.IcosahedronGeometry(1, 2);
-    for(let n = 0, tries = 0; n < 130 && tries < 3000; tries++){
-      const x = -150 + r()*420, z = -90 + r()*204; if(shore(x, z) < 9) continue;
-      if(z > -15 && z < 11.5) continue; if(x > -52 && x < 215 && z > -45 && z < 41) continue; if(Math.abs(x + 84) < 6 && z > 36) continue; if(Math.hypot(x - 252, z + 72) < 9) continue;
+    for(let n = 0, tries = 0; n < 150 && tries < 3600; tries++){
+      const x = -216 + r()*486, z = -90 + r()*204; if(shore(x, z) < 9) continue;
+      if(z > -15 && z < 11.5 || x > 266 || nearRoad(x, z, 6.5)) continue; if(x > -52 && x < 215 && z > -45 && z < 41) continue; if(Math.abs(x + 84) < 6 && z > 36) continue; if(Math.hypot(x - 252, z + 72) < 9) continue;
       if(leaves.some(([a, , b]) => Math.hypot(a - x, b - z) < 5.5)) continue;
       const y = surface(x, z), q = 1.3 + r()*.8; n++;
       cyl(T, x, y - .3, z, .17*q, 2*q, C.trunk); block(x, z, .36*q, .36*q, y + 4); leaves.push([x, y + 2.7*q, z, 1.6*q]);
@@ -600,8 +627,10 @@ export async function createTown({canvas, progress, reduce, urls, onScore, onSou
     { const x = 252, z = -72, y = surface(x, z); for(let i = 0; i < 6; i++) T.add(new THREE.CylinderGeometry(2.3 - i*.17 - .17, 2.3 - i*.17, 2.4, 20), i % 2 ? C.red : C.white, M(x, y + 1.2 + i*2.4, z)); cyl(T, x, y + 14.4, z, 2, .3, C.dark); cyl(G, x, y + 14.7, z, 1, 1.7, 0xfff0b0); T.add(CONE, C.red, M(x, y + 17.1, z, 0, 0, 0, 1.6, 1.4, 1.6)); block(x, z, 3.9, 3.9, 18); lampAt.push([x, y + 15.5, z, 9]); }
     // pier
     { const x = -112; box(T, x, -.22, -30, 3, .3, 28, C.wood); for(let z = -18; z > -44; z -= 5) [-1.3, 1.3].forEach(o => cyl(T, x + o, -5, z, .15, 5.6, C.trunk)); block(x, -30, 3, 28, .08); }
+    // launch ramps
+    RAMPS.forEach(([x, z, l, w, h, d]) => { const a = Math.atan2(h, l), q = Math.hypot(l, h); T.add(WEDGE, 0xf0a04a, M(x, .1, z, 0, d > 0 ? 0 : Math.PI, 0, l, h, w)); [-1.5, 0, 1.5].forEach(o => T.add(BOX, C.white, M(x + d*o, .15 + h*(o/l + .5), z, 0, 0, d*a, q*.09, .05, w*.98))); });
     // parasols on the south beach
-    [[58, 119, C.red], [66, 120, C.yellow], [-20, 119, 0x2d6fe0], [150, 119, C.red]].forEach(([x, z, c]) => { const y = surface(x, z); cyl(T, x, y, z, .06, 2.6, C.white); T.add(CONE, c, M(x, y + 2.7, z, 0, 0, 0, 1.7, .8, 1.7)); block(x, z, .16, .16, y + 2.6); box(T, x + 1.6, y + .05, z, 1, .12, 2.2, C.white); });
+    [[58, 119, C.red], [66, 120, C.yellow], [-20, 119, 0x2d6fe0], [150, 119, C.red]].forEach(([x, z, c]) => { while(shore(x, z) > 4) z += .5; while(shore(x, z) < 3) z -= .5; const y = surface(x, z); cyl(T, x, y, z, .06, 2.6, C.white); T.add(CONE, c, M(x, y + 2.7, z, 0, 0, 0, 1.7, .8, 1.7)); block(x, z, .16, .16, y + 2.6); box(T, x + 1.6, y + .05, z, 1, .12, 2.2, C.white); });
     // tunnels, so the train has somewhere to come from
     [[-137, 1], [257, -1]].forEach(([x, d]) => { box(T, x, -.2, TRACK_Z, 27, 5.6, 5, C.concrete); box(T, x, 5.4, TRACK_Z, 28, .5, 5.8, C.curb); box(G, x + d*13.5, 0, TRACK_Z, .1, 4.5, 3.4, 0x141a3c); block(x, TRACK_Z, 27, 5, 9); });
     for(let x = -149; x < 270; x += .9) if(x < -70 || x > 190) box(G, x, 0, TRACK_Z, .28, .1, 2.6, 0x7a6354);
@@ -611,6 +640,9 @@ export async function createTown({canvas, progress, reduce, urls, onScore, onSou
     // a full ring of cloud, now that the camera can turn
     for(let i = 0; i < 11; i++){ const src = clouds[[0, 1, 3, 7, 5, 2, 8][i % 7]].m, m = new THREE.Mesh(src.geometry, src.material), a = i/11*Math.PI*2 + .2, h = src.geometry.parameters.height, k = .8 + (i*3 % 4)*.1; m.scale.setScalar(k); m.position.set(Math.cos(a)*265, h*k/2 - (i % 7 === 6 ? -48 : 10), Math.sin(a)*265); m.rotation.y = -a - Math.PI/2; ring.add(m); }
     fish.forEach(f => { if(f.userData.y === null) f.userData.y = Math.max(surface(f.userData.x, f.userData.z), SEA) + .9; });
+    city = buildCity({THREE, Batch, box, cyl, ball, M, BOX, CYL, CONE, C, rng, sign, solid, leaves, toon, ink, buildPanes, addGlow, group:cityGroup, doors});
+    rides = createRides({THREE, scene, toon, ink, Batch, box, cyl, ball, M, CYL, CONE, C, SEA, solid, surface, shore, me, folk, reduce, sound:onSound, spray, say:onSay, knockCat, clamp, lerp, shops:SHOP_X.map((x, i) => ({x, z:.5, key:i, name:projects[i].name}))});
+
   }
 
   await breathe();
@@ -684,7 +716,7 @@ export async function createTown({canvas, progress, reduce, urls, onScore, onSou
     if(hat){ ball(b, 0, 2.2, -.03, .42, hat, .62); cyl(b, 0, 2.17, .1, .46, .05, hat); }
     g.add(b.build(toon, ink));
     [-.14, .14].forEach(x => { const e = new THREE.Mesh(BALL, eyeMat); e.position.set(x, 1.88, .355); e.scale.set(.042, .075, .03); const c = new THREE.Mesh(BALL, blushMat); c.position.set(x*1.65, 1.79, .315); c.scale.set(.055, .03, .02); g.add(e, c); });
-    [-.13, .13].forEach(x => { const l = new THREE.Group(), q = new Batch(); cyl(q, 0, -.72, 0, .1, .74, skirt ? skin : lc); box(q, 0, -.74, .05, .2, .12, .34, C.dark); l.add(q.build(toon, ink)); l.position.set(x, .75, 0); g.add(l); limbs.push(l); });
+    [-.13, .13].forEach(x => { const l = new THREE.Group(), q = new Batch(); cyl(q, 0, -.72, 0, .1, .74, skirt ? skin : lc); box(q, 0, -.75, .05, .225, .13, .36, C.dark); l.add(q.build(toon, ink)); l.position.set(x, .75, 0); g.add(l); limbs.push(l); });
     scene.add(g); return {g, limbs};
   }
   const eyeMat = new THREE.MeshBasicMaterial({color:0x18204a}), blushMat = new THREE.MeshBasicMaterial({color:0xff9d9d});
@@ -701,17 +733,17 @@ export async function createTown({canvas, progress, reduce, urls, onScore, onSou
     [{hair:0x3a2a3a, top:0xfff0cf, legs:0xc7573f, long:true, skirt:true}, 129.4, -5.9, 1, -.3, ["There's a red gate on the hill, far west.", "Ada gerbang merah di bukit, jauh di barat."]],
     [{hair:0xc9824a, top:0x2d6fe0, legs:0xffe0b0, hat:0xffe2ae}, 60.4, 116.6, null, .5, ["The water is lovely. Jump in!", "Airnya enak banget. Nyebur aja!"]],
     [{hair:0x8d93a8, top:C.navy, legs:0x4a5270, hat:0xffffff}, 248.6, -67.4, null, .2, ["You walked all this way? Good cat.", "Jalan sejauh ini? Kucing pinter."]]
-  ].forEach(([look, x, z, y, ry, say], n) => { const p = makePerson(look); if(y === null) y = surface(x, z); p.g.position.set(x, y, z); solid.push([x, z, .5, .5, y + 4]); folk.push({...p, x, y, z, ry, say, tall:2.7, kind:"stand", o:n*1.3}); });
+  ].forEach(([look, x, z, y, ry, say], n) => { const p = makePerson(look); if(y === null) y = surface(x, z); p.g.position.set(x, y, z); const post = [x, z, .5, .5, y + 4]; solid.push(post); folk.push({...p, solid:post, x, y, z, ry, say, tall:2.7, kind:"stand", o:n*1.3}); });
   await breathe();
   // walking: back and forth between two points
   [
-    [{hair:0x2b2440, top:0xffc928, legs:C.navy, bag:C.red}, 8, 60, 1.7, 1.7, ["School's out! Race you to the station.", "Udah pulang sekolah! Balapan ke stasiun yuk."]],
-    [{hair:0x6b3a22, top:0xf58ab0, legs:0xffffff, long:true, skirt:true}, 100, 58, 1.1, 1.5, ["I keep forgetting what I came to buy.", "Aku lupa terus mau beli apa."]]
+    [{hair:0x2b2440, top:0xffc928, legs:C.navy, bag:C.red}, 8, 60, 1.15, 1.7, ["School's out! Race you to the station.", "Udah pulang sekolah! Balapan ke stasiun yuk."]],
+    [{hair:0x6b3a22, top:0xf58ab0, legs:0xffffff, long:true, skirt:true}, 100, 58, 1.0, 1.5, ["I keep forgetting what I came to buy.", "Aku lupa terus mau beli apa."]]
   ].forEach(([look, a, b, z, v, say], n) => folk.push({...makePerson(look), x:a, y:0, z, a, b, dir:Math.sign(b - a), v, say, tall:2.7, kind:"walk", o:n}));
   // a cyclist
   { const p = makePerson({hair:0x3a2a3a, top:0x35b3a8, legs:0x4a5270, hat:0xffffff}), b = new Batch();
     [-.62, .62].forEach(o => b.add(new THREE.TorusGeometry(.4, .05, 8, 22), C.dark, M(0, .44, o, 0, Math.PI/2, 0))); box(b, 0, .72, 0, .08, .08, 1, C.red); box(b, 0, .5, -.2, .08, .5, .08, C.red); box(b, 0, .5, .5, .08, .85, .08, C.red); box(b, 0, 1.3, .46, .62, .06, .08, C.dark); box(b, 0, .98, .8, .46, .34, .36, C.wood);
-    const bike = new THREE.Group(); bike.add(b.build(toon, ink)); p.g.add(bike); bike.position.y = -.42; p.g.position.y = .42; folk.push({...p, x:-50, y:.42, z:5.1, a:-50, b:148, dir:1, v:5.2, say:["Ding ding! Coming through.", "Kring kring! Numpang lewat."], tall:2.9, kind:"bike", o:0}); }
+    const bike = new THREE.Group(); bike.add(b.build(toon, ink)); p.g.add(bike); bike.position.y = -.42; p.g.position.y = .42; folk.push({...p, x:-50, y:.42, z:4.9, a:-50, b:148, dir:1, v:5.2, say:["Ding ding! Coming through.", "Kring kring! Numpang lewat."], tall:2.9, kind:"bike", o:0}); }
   await breathe();
   // other cats: asleep, or on their own rounds
   [
@@ -730,11 +762,12 @@ export async function createTown({canvas, progress, reduce, urls, onScore, onSou
   });
   const talk = document.getElementById("talk"); let talker = null;
   function live(t, dt){
-    let best = 2.7, who = null;
+    let best = 2.8, who = null;
     for(const f of folk){
-      const far = Math.hypot(f.x - camera.position.x, f.z - camera.position.z); f.g.visible = far < 75;
+      if(f.fall) continue; // rides.js has them
+      const far = Math.hypot(f.x - camera.position.x, f.z - camera.position.z); f.g.visible = far < (f.g.visible ? 80 : 75);
       if(!f.g.visible && f.kind !== "bike") continue;
-      const d = playing ? Math.hypot(f.x - me.x, f.z - me.z, (f.y - me.y)*.6) : 99, close = d < 2.7;
+      const d = playing && !me.ride && !me.down ? Math.hypot(f.x - me.x, f.z - me.z, (f.y - me.y)*.6) : 99, close = f.close = d < (f.close ? 3.1 : 2.6); // a little slack, so nobody dithers at the edge
       if(d < best){ best = d; who = f; }
       if(f.a !== undefined){
         const ahead = playing && Math.abs(me.z - f.z) < 1.4 && (me.x - f.x)*f.dir > 0 && Math.abs(me.x - f.x) < 3.2, go = !reduce && !(close || ahead);
@@ -748,10 +781,10 @@ export async function createTown({canvas, progress, reduce, urls, onScore, onSou
       if(f.k && f.kind === "prowl"){ f.k.legs.forEach((l, n) => l.rotation.z = Math.sin(f.step + (n % 3 ? Math.PI : 0))*.6*w); f.k.tail.forEach((q, n) => q.rotation.z = (n ? .16 : .95) + Math.sin(t*2 - n*.6 + f.o)*.13); }
       else if(f.k) f.k.body.scale.set(1, 1 + Math.sin(t*1.5 + f.o)*.025, 1);
       else if(f.kind === "bike") f.limbs.forEach((l, n) => l.rotation.x = -.7 + Math.sin(f.step + n*Math.PI)*.45);
-      else { f.limbs.forEach((l, n) => l.rotation.x = Math.sin(f.step + n*Math.PI)*.55*w); f.g.position.y = f.y + (w > .1 ? Math.abs(Math.sin(f.step))*.05 : 0); f.g.scale.y = 1 + Math.sin(t*1.9 + f.o)*.008 + (close ? Math.max(0, Math.sin(t*7))*.02 : 0); }
+      else { f.limbs.forEach((l, n) => l.rotation.x = Math.sin(f.step + n*Math.PI)*.55*w); f.g.position.y = f.y + (w > .1 ? Math.abs(Math.sin(f.step))*.05 : 0); f.g.scale.y = 1 + Math.sin(t*1.9 + f.o)*.008 + (close ? Math.max(0, Math.sin(t*3))*.012 : 0); }
     }
     if(who !== talker){ talker = who; if(who){ talk.textContent = who.say[document.documentElement.lang === "id" ? 1 : 0]; if(who.k && who.kind !== "sleep") onSound("meow"); } }
-    if(who){ v3.set(who.x, who.y + who.tall, who.z).project(camera); const half = talk.offsetWidth/2 + 8; talk.classList.toggle("on", v3.z < 1); talk.style.transform = `translate(${clamp((v3.x + 1)/2*W, half, W - half)}px,${clamp((1 - v3.y)/2*H, 130, H - 90)}px) translate(-50%,-100%)`; }
+    if(who){ v3.set(who.x, who.y + who.tall, who.z).project(camera); const half = talk.offsetWidth/2 + 8; talk.classList.toggle("on", v3.z < 1); talk.style.transform = `translate(${Math.round(clamp((v3.x + 1)/2*W, half, W - half))}px,${Math.round(clamp((1 - v3.y)/2*H, 130, H - 90))}px) translate(-50%,-100%)`; }
     else talk.classList.remove("on");
   }
 
@@ -766,7 +799,7 @@ export async function createTown({canvas, progress, reduce, urls, onScore, onSou
   const flyMat = new THREE.PointsMaterial({map:glowTex, color:0xdcff7a, size:.75, transparent:true, opacity:0, depthWrite:false, blending:THREE.AdditiveBlending, fog:false});
   const flies = new THREE.Points(flyGeo, flyMat); flies.frustumCulled = false; scene.add(flies);
   function glowworms(t){
-    flyMat.opacity = smooth(1.95, 2.7, tod)*.95; flies.visible = flyMat.opacity > .02; if(!flies.visible) return;
+    flyMat.opacity = smooth(1.95, 2.7, tod)*.95; flies.visible = flyMat.opacity > .02 && !me.inside; if(!flies.visible) return;
     const ox = L.x - 22, oz = (playing ? me.z : -4) - 15;
     flyHome.forEach(([x, y, z, o], i) => { const px = ox + ((x + Math.sin(t*.5 + o)*1.4 - ox) % 44 + 44) % 44, pz = oz + ((z + Math.cos(t*.4 + o)*1.2 - oz) % 30 + 30) % 30; flyPos[i*3] = px; flyPos[i*3 + 1] = Math.sin(t*1.1 + o*3) > -.35 ? y + Math.sin(t*.8 + o)*.5 + Math.max(0, playing ? surface(px, pz) : 0) : -50; flyPos[i*3 + 2] = pz; });
     flyGeo.attributes.position.needsUpdate = true;
@@ -814,16 +847,30 @@ export async function createTown({canvas, progress, reduce, urls, onScore, onSou
   const catHit = new THREE.Mesh(new THREE.BoxGeometry(2, 1.8, 1.2), hitMat); catHit.position.y = .8; cat.add(catHit);
   const pick = e => { ray.setFromCamera(new THREE.Vector2(e.clientX/innerWidth*2 - 1, 1 - e.clientY/innerHeight*2), camera); return ray.intersectObjects([catHit, ...hits], false)[0]?.object; };
   const bubble = document.getElementById("meow");
-  const hop = () => { if(me.ground){ me.vy = me.swim ? 13 : 8.6; me.ground = false; onSound("jump"); } };
+  const hop = () => { if(me.ride || me.down) return; if(me.ground){ me.vy = me.swim ? 13 : 8.6; me.ground = false; onSound("jump"); } };
   canvas.addEventListener("pointermove", e => { if(!playing) canvas.style.cursor = pick(e) ? "pointer" : ""; });
   canvas.addEventListener("click", e => { if(playing) return; const o = pick(e); if(!o) return; if(o === catHit){ hop(); me.meow = 1.4; onSound("meow"); } else open(o.userData.url, "_blank", "noopener"); });
   // mouse: drag to look round. Touch: the first finger is a stick, anywhere on screen.
   canvas.addEventListener("pointerdown", e => { if(playing && !ptr.down){ ptr.down = true; ptr.id = e.pointerId; ptr.touch = e.pointerType !== "mouse"; ptr.ox = ptr.cx = e.clientX; ptr.oy = ptr.cy = e.clientY; canvas.setPointerCapture(e.pointerId); } });
-  canvas.addEventListener("pointermove", e => { if(playing && ptr.down && !ptr.touch){ me.yaw -= e.movementX*.006; me.pitch = clamp(me.pitch + e.movementY*.004, .08, 1.05); } });
-  document.getElementById("jump").addEventListener("pointerdown", e => { e.preventDefault(); hop(); });
+  canvas.addEventListener("pointermove", e => { if(playing && ptr.down && !ptr.touch){ if(me.ride){ me.look -= e.movementX*.006; me.lookT = 1.2; } else me.yawT -= e.movementX*.006; me.pitch = clamp(me.pitch + e.movementY*.004, .08, 1.05); } });
+  const jump = document.getElementById("jump"), rideBtn = document.getElementById("ride"); let brake = false;
+  jump.addEventListener("pointerdown", e => { e.preventDefault(); brake = !!me.ride; hop(); }); ["pointerup", "pointercancel", "pointerleave"].forEach(n => jump.addEventListener(n, () => brake = false));
+  /* going in and out: a blink of dark, then the other side of the door */
+  const fade = document.getElementById("fade"), rooms = []; let doorway = null, passing = false;
+  const kitty = o => Object.assign(me, {vx:0, vz:0, vy:0, tx:0, tz:0, show:null, on:null, pitch:.3, safe:1, ground:true, swim:false, okx:o.x, okz:o.z}, o);
+  function leaveRoom(){ if(me.inside){ me.inside.group.visible = false; me.inside = null; } doorway = null; }
+  function pass(){
+    const d = doorway; if(!d || passing) return; passing = true; fade.classList.add("on"); onSound("door");
+    setTimeout(() => { if(playing){
+      if(me.inside){ const o = me.inside.door, yaw = o.face > 0 ? -Math.PI/2 : Math.PI/2; leaveRoom(); const y = surface(o.x, o.z + o.face*.5); kitty({x:o.x, z:o.z + o.face*.5, y, floor:y, lift:y, yaw, yawT:yaw, face:yaw, aim:yaw, up:undefined}); }
+      else { const i = doors.indexOf(d); rooms[i] ||= buildRoom({THREE, Batch, box, cyl, ball, M, CYL, C, rng, sign, solid, toon, ink, buildPanes, scene, makePerson, makeCat, folk, eats:[], project:projects[d.shop]}, d, i);
+        me.inside = rooms[i]; me.inside.group.visible = true; const yaw = Math.PI/2; kitty({x:rooms[i].x, z:rooms[i].z + ROOM.d/2 - 4.3, y:0, floor:0, lift:0, yaw, yawT:yaw, face:yaw, aim:yaw, up:undefined, dist:2.4, want:2.4}); }
+    } setTimeout(() => { fade.classList.remove("on"); passing = false; }, 90); }, 230);
+  }
+  const use = () => { if(passing || me.down) return; if(!me.ride && doorway && !(rides?.near() && !me.inside && Math.hypot(rides.near().x - me.x, rides.near().z - me.z) < Math.hypot(doorway.x - me.x, doorway.z - me.z))) pass(); else rides?.use(); }; rideBtn.addEventListener("click", () => { use(); document.getElementById("playClose").focus({preventScroll:true}); });
   ["pointerup", "pointercancel"].forEach(n => addEventListener(n, e => { if(e.pointerId === ptr.id) ptr.down = false; }));
   const keys = {}; addEventListener("keyup", e => keys[e.code] = false); addEventListener("blur", () => { for(const k in keys) keys[k] = false; });
-  addEventListener("keydown", e => { if(!playing) return; keys[e.code] = true; if(e.code.startsWith("Arrow") || (e.code === "Space" && document.activeElement?.id !== "playClose")) e.preventDefault(); });
+  addEventListener("keydown", e => { if(!playing) return; if(rides?.map.open){ if(e.code === "KeyM" && !e.repeat) rides.map.show(false); return; } if(e.code === "KeyM" && !e.repeat){ for(const k in keys) keys[k] = false; ptr.down = false; rides?.map.show(true); return; } if(e.code === "KeyE" && !e.repeat) use(); keys[e.code] = true; if(e.code.startsWith("Arrow") || (e.code === "Space" && document.activeElement?.id !== "playClose")) e.preventDefault(); });
   // the exit button has focus while playing; space still means jump
   document.getElementById("playClose").addEventListener("keydown", e => { if(e.code === "Space") e.preventDefault(); });
   document.getElementById("playClose").addEventListener("keyup", e => { if(e.code === "Space") e.preventDefault(); });
@@ -838,46 +885,74 @@ export async function createTown({canvas, progress, reduce, urls, onScore, onSou
   for(let n = 0; n < 4; n++) solid.push([STATION_X + 11.8, -4.3 + n*.38, 2, .4, .95 - n*.22]);
   solid.push([STATION_X - 10.5, -6.6, .2, .2, 5], [STATION_X - 4.5, -6.6, .2, .2, 5], [STATION_X + 1.5, -6.6, .2, .2, 5], [STATION_X + 7.5, -6.6, .2, .2, 5], [STATION_X + 3.6, -1.4, .2, .2, 5], [STATION_X - 9, -1.4, .2, .2, 5],
     [-40, -14.2, 108, .7, 1.18], [-40, -15.4, 110, 2, 0], [-34, -8.2, 57, .14, .92], [8, -8.2, 11, .14, .92]);
-  const RAD = .34;
+  const RAD = .34; let trainV = 0;
+  // sent flying: no control until the cat has landed and shaken it off
+  function knockCat(vx, vz, vy){ if(me.down || me.safe > 0) return; Object.assign(me, {vx, vz, vy, y:me.y + .05, ground:false, down:1.25, roll:0, rollV:clamp(Math.hypot(vx, vz)*.9, 5, 13)}); me.face = me.aim = Math.atan2(-vz, vx); onSound("hit"); if(!reduce) spray(8, false, me.x, me.y + .5, me.z); }
   const train = [0, TRACK_Z, 24.4, 2.6, 3.7]; // moves, so it is checked separately
   function settle(){
     const push = ([x, z, w, d, h], sideways) => {
       const dx = me.x - x, dz = me.z - z, ox = w/2 + RAD - Math.abs(dx), oz = d/2 + RAD - Math.abs(dz);
       if(ox <= 0 || oz <= 0 || me.y >= h - .32) return;
-      if(ox < oz && !sideways) me.x += Math.sign(dx || 1)*ox; else me.z += Math.sign(dz || 1)*oz;
+      if(ox < oz && !sideways){ const s = Math.sign(dx) || 1; me.x += s*ox; if(me.vx*s < 0) me.vx = me.down ? me.vx*-.4 : 0; } else { const s = Math.sign(dz) || 1; me.z += s*oz; if(me.vz*s < 0) me.vz = me.down ? me.vz*-.4 : 0; }
     };
-    for(let n = 0; n < 3; n++) for(const b of solid) push(b);
+    const close = rides ? rides.movers.filter(({box:[x, z]}) => Math.abs(x - me.x) < 5 && Math.abs(z - me.z) < 5) : [];
+    for(let n = 0; n < 3; n++){ for(const m of close) push(m.box); for(const b of solid) push(b); } // walls have the last word
+    // squeezed into a wall by a gap narrower than the cat: back to where it last fitted
+    if(solid.some(([x, z, w, d, h]) => me.y < h - .32 && Math.abs(me.x - x) < w/2 && Math.abs(me.z - z) < d/2)){ if(Math.hypot(me.x - me.okx, me.z - me.okz) < 2){ me.x = me.okx; me.z = me.okz; } } else { me.okx = me.x; me.okz = me.z; }
     if(express.visible){
+      if(Math.abs(trainV) > 3 && !me.down && !(me.safe > 0) && me.y < 3.2 && Math.abs(me.x - train[0]) < train[2]/2 + RAD && Math.abs(me.z - TRACK_Z) < 1.3 + RAD){ knockCat(trainV*.7, (me.z > TRACK_Z ? 1 : -1)*7, 11); onSay("train"); }
       const z = me.z; push(train, true);
       if(me.z > z && me.y < 1 && Math.abs(me.x - STATION_X) < 13.9){ me.y = 1; me.z = Math.max(me.z, -9.2); } // nudged by an arriving train: up onto the platform
     }
     // highest thing under the paws
     const ground = surface(me.x, me.z); me.swim = ground < SEA - .5; me.floor = Math.max(ground, SEA - .5);
     for(const [x, z, w, d, h] of solid) if(h > me.floor && me.y >= h - .33 && Math.abs(me.x - x) < w/2 + RAD && Math.abs(me.z - z) < d/2 + RAD){ me.floor = h; me.swim = false; }
+    me.on = null; for(const m of close){ const [x, z, w, d, h] = m.box; if(h > me.floor && me.y >= h - .33 && Math.abs(me.x - x) < w/2 + RAD && Math.abs(me.z - z) < d/2 + RAD){ me.floor = h; me.swim = false; me.on = m.v; } }
   }
   // pull the camera in when a building, a treetop or a hill would come between it and the cat
-  const blocked = (x, y, z) => y < Math.max(surface(x, z), SEA) + .35
+  const shaded = (x, z) => shades.some(([a, w, b]) => Math.abs(x - a) < w/2 + .35 && z > b - .25 && z < b + 1.75);
+  const blocked = (x, y, z) => me.inside ? Math.abs(x - me.inside.x) > ROOM.w/2 - .35 || Math.abs(z - me.inside.z) > ROOM.d/2 - .35 || y > ROOM.h - .3 : y < Math.max(surface(x, z), SEA) + .35
+    || y > 2.25 && y < 3.8 && shaded(x, z)
     || solid.some(([a, b, w, d, h]) => h >= 3.5 && w > 3 && y < h + .6 && Math.abs(x - a) < w/2 + .45 && Math.abs(z - b) < d/2 + .45)
     || leaves.some(([a, b, c, r]) => (x - a)**2 + (y - b)**2 + (z - c)**2 < r*r);
 
   const site = document.getElementById("site");
   let score = 0, near = -1;
-  const HOME = {x:-19, y:0, z:3.6, vx:0, vz:0, vy:0, floor:0, ground:true, swim:false, face:0, aim:0, yaw:0, pitch:.3, dist:6.4, lift:0};
-  const home = document.getElementById("home"); home.addEventListener("click", () => { Object.assign(me, HOME); home.hidden = true; document.getElementById("playClose").focus(); });
+  const HOME = {x:-14, y:0, z:1.2, vx:0, vz:0, vy:0, floor:0, ground:true, swim:false, face:0, aim:0, yaw:0, yawT:0, pitch:.3, dist:6.4, want:6.4, clear:0, lift:0, look:0, lookT:0, down:0, safe:0, roll:0, tx:0, tz:0, show:null, on:null, inside:null};
+  const home = document.getElementById("home"); home.addEventListener("click", () => { rides?.leave(true); leaveRoom(); Object.assign(me, HOME); home.hidden = true; document.getElementById("playClose").focus(); });
   function play(on){
     if(on && !built) openWorld();
     playing = on; farHills.visible = parked.visible = !on; home.hidden = true; playT = 6;
     sea.position.set(60, SEA, -181); sea.scale.y = on ? 3 : 1;
     const sc = sun.shadow.camera, e = on ? 42 : 26; sc.left = -e; sc.right = e; sc.top = on ? 42 : 20; sc.bottom = on ? -42 : -16; sc.far = on ? 160 : 110; sc.updateProjectionMatrix(); canvas.style.cursor = ""; fish.forEach(f => f.visible = on); across.visible = ring.visible = on; clouds.forEach(c => c.m.visible = !on); site.hidden = true; near = -1; ptr.down = false; for(const k in keys) keys[k] = false;
     camera.fov = on ? (narrow ? 68 : 54) : 35; camera.updateProjectionMatrix();
-    if(on){ score = 0; onScore(0, fish.length); Object.assign(me, HOME); } else { me.y = me.floor = 0; me.ground = true; me.swim = false; me.face = me.aim = -.55; snap = true; }
+    leaveRoom(); rides?.show(on);
+    if(on){ score = 0; onScore(0, fish.length); Object.assign(me, HOME); } else { Object.assign(me, {ride:null, down:0, safe:0, roll:0, show:null, y:0, floor:0}); rideBtn.hidden = true; me.ground = true; me.swim = false; me.face = me.aim = -.55; snap = true; }
   }
 
   /* ---------- the loop ---------- */
   const P = new THREE.Vector3(), L = new THREE.Vector3(), A = new THREE.Color(), B = new THREE.Color(), v3 = new THREE.Vector3();
-  let raf = 0, playT = 0, trainDue = false, tod = 0, catGoal = 0, snap = true, last = performance.now(), clock = 0;
+  let raf = 0, jobT = 0, playT = 0, trainDue = false, tod = 0, catGoal = 0, snap = true, last = performance.now(), clock = 0;
   const mixRaw = (out, k, i, f) => { A.setHex(DAY[i][k], THREE.LinearSRGBColorSpace); B.setHex(DAY[i + 1][k], THREE.LinearSRGBColorSpace); out.copy(A).lerp(B, f); };
   const mixLit = (out, k, i, f) => { A.setHex(DAY[i][k]); B.setHex(DAY[i + 1][k]); out.copy(A).lerp(B, f); };
+
+  /* on a saddle, or tumbling: both take over the pose set above */
+  const LEG = legs.map(l => l.position.clone()); let posed = false; const stars = new THREE.Group(); for(let i = 0; i < 3; i++){ const m = new THREE.Mesh(BALL, new THREE.MeshBasicMaterial({color:0xffc928})); m.scale.setScalar(.085); stars.add(m); } stars.visible = false; scene.add(stars);
+  function seated(v, t, dt){
+    if(posed && !v){ posed = false; legs.forEach((l, n) => l.position.copy(LEG[n])); body.position.set(0, 0, 0); }
+    if(v){ // upright, front paws on the bars
+      posed = true; v.g.updateMatrixWorld(true); const [x, y] = v.spec.seat; cat.position.set(x, y, 0).applyMatrix4(v.tilt.matrixWorld); v.tilt.getWorldQuaternion(cat.quaternion); cat.scale.setScalar(.92);
+      const buzz = reduce ? 0 : Math.sin(t*42)*.004*Math.min(1, Math.abs(v.f || 0)/6); body.position.set(.12, -.12 + buzz, 0); body.rotation.set(0, 0, .72); head.rotation.set(0, -v.st*.45, -.66);
+      legs.forEach((l, n) => { const s = n % 2 ? -1 : 1; if(n < 2){ l.position.set(.12, .7, s*.17); l.rotation.z = 1.2; } else { l.position.set(-.12, .22, s*.2); l.rotation.z = 1.15; } });
+      tail.forEach((s, n) => { s.rotation.z = (n ? .12 : 1.1) + Math.sin(t*6 - n*.8)*.09; });
+    }
+    if(me.down){ // head over heels, then flat out
+      if(me.ground){ const flat = Math.round(me.roll/(Math.PI*2))*Math.PI*2; me.roll = lerp(me.roll, flat + 1.45*Math.min(1, me.down*3), 1 - Math.exp(-dt*9)); } else me.roll += me.rollV*dt;
+      cat.rotation.set(0, me.face, 0, "YXZ"); if(me.ground) cat.rotation.x = me.roll % (Math.PI*2); else cat.rotation.z = -me.roll; const k = me.ground ? Math.sin(cat.rotation.x) : 0, a = -me.roll;
+      if(me.ground) cat.position.y += .3*Math.abs(k); else { cat.position.y += .6 - Math.cos(a)*.6; cat.position.x += Math.sin(a)*.6*Math.cos(me.face); cat.position.z -= Math.sin(a)*.6*Math.sin(me.face); } legs.forEach((l, n) => l.rotation.z = Math.sin(t*15 + n*2)*(me.ground ? .2 : .9));
+    }
+    stars.visible = me.down > 0 && me.ground && !me.swim; if(stars.visible){ stars.position.set(me.x + Math.cos(me.face)*.5, me.y + 1.35, me.z - Math.sin(me.face)*.5); stars.children.forEach((m, n) => m.position.set(Math.cos(t*5 + n*2.1)*.5, Math.sin(t*7 + n)*.07, Math.sin(t*5 + n*2.1)*.5)); }
+  }
 
   function tick(now){
     raf = requestAnimationFrame(tick);
@@ -890,24 +965,44 @@ export async function createTown({canvas, progress, reduce, urls, onScore, onSou
     if(playing){
       let ax = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0), az = (keys.ArrowUp || keys.KeyW ? 1 : 0) - (keys.ArrowDown || keys.KeyS ? 1 : 0);
       if(ptr.down && ptr.touch){ const dx = (ptr.cx - ptr.ox)/60, dy = (ptr.oy - ptr.cy)/60, m = Math.hypot(dx, dy); if(m > .15){ const k = Math.min(1, m)/m; ax = dx*k; az = dy*k; } }
-      const m = Math.hypot(ax, az); if(m > 1){ ax /= m; az /= m; }
-      if(keys.Space) hop();
-      // yaw 0 looks down the street, along +x. Steering sideways swings the camera round with you.
-      if(!(ptr.down && !ptr.touch)) me.yaw -= ax*1.75*dt;
-      const c = Math.cos(me.yaw), n = Math.sin(me.yaw), q = 1 - Math.exp(-dt*9), pace = me.swim ? 6 : 8.4;
-      me.vx = lerp(me.vx, (c*az + n*ax)*pace, q); me.vz = lerp(me.vz, (-n*az + c*ax)*pace, q);
-      me.x += me.vx*dt; me.z += me.vz*dt; settle();
-      goalT = clamp((me.x + 28)/(STATION_X + 28)*3, 0, 3);
-      const ch = Math.cos(me.pitch), sh = Math.sin(me.pitch), full = narrow ? 7.4 : 6.4; let d = .3;
-      while(d < full && !blocked(me.x - c*ch*d, me.y + 1.1 + sh*d, me.z + n*ch*d)) d += .2;
-      me.dist = d < me.dist ? lerp(me.dist, d, 1 - Math.exp(-dt*18)) : lerp(me.dist, Math.min(d, full), 1 - Math.exp(-dt*3));
-      me.lift = lerp(me.lift ?? me.y, me.y, 1 - Math.exp(-dt*7));
-      const cx = me.x - c*ch*me.dist, cz = me.z + n*ch*me.dist, up = Math.max(me.lift + 1.1 + sh*me.dist + (full - me.dist)*.45, Math.max(surface(cx, cz), SEA) + .4);
-      P.set(me.x - c*ch*me.dist, up, me.z + n*ch*me.dist); L.set(me.x + c*1.6, me.lift + 1.25, me.z - n*1.6);
+      const m = Math.hypot(ax, az); if(m > 1 && !me.ride){ ax /= m; az /= m; }
+      const ease = rate => 1 - Math.exp(-dt*rate), was = me.ride, dragging = ptr.down && !ptr.touch;
+      me.safe = Math.max(rides.map.open || passing ? .5 : 0, me.safe - dt); if(passing) ax = az = 0; city.turn(t); if(keys.Space) hop();
+      if(!me.ride){
+        // yaw 0 looks down the street, along +x. Steering sideways swings the camera round with you.
+        if(!dragging && !me.down) me.yawT -= ax*1.75*dt; me.yaw += (me.yawT - me.yaw)*ease(20);
+        const c = Math.cos(me.yaw), n = Math.sin(me.yaw), fast = keys.ShiftLeft || keys.ShiftRight || (ptr.down && ptr.touch && Math.hypot(ptr.cx - ptr.ox, ptr.cy - ptr.oy) > 115), pace = me.swim ? 6 : fast ? 13 : 8.4;
+        if(me.down){ if(me.ground || me.swim){ const k = Math.exp(-dt*(me.swim ? 2 : 4)); me.vx *= k; me.vz *= k; me.down -= dt; if(me.down <= 0){ me.down = 0; me.safe = 1.3; } } }
+        else { const q = ease(me.ground ? m > .1 ? 7.5 : 10 : 2.6); me.vx = lerp(me.vx, (c*az + n*ax)*pace, q); me.vz = lerp(me.vz, (-n*az + c*ax)*pace, q); }
+        const x0 = me.x, z0 = me.z; me.x += (me.vx + (me.on?.vx || 0))*dt; me.z += (me.vz + (me.on?.vz || 0))*dt;
+        if(surface(me.x, me.z) > me.y + .95){ if(surface(me.x, z0) <= me.y + .95) me.z = z0; else if(surface(x0, me.z) <= me.y + .95) me.x = x0; else { me.x = x0; me.z = z0; } } // the tall side of a ramp
+        settle();
+      }
+      rides.update(dt, t, me.ride ? az : 0, me.ride ? ax : 0, keys.Space || brake, fish);
+      if(me.ride && express.visible && !(me.safe > 0) && Math.abs(me.x - train[0]) < train[2]/2 + .6 && Math.abs(me.z - TRACK_Z) < 2 && me.y < 3){ const v = me.ride, s = me.z > TRACK_Z && Math.abs(me.x - STATION_X) > 15 ? 1 : -1; /* the platform is on the near side */ if(Math.abs(trainV) > 3){ rides.leave(true); v.vx = trainV*.8; v.vz = s*12; v.air = .01; v.vy = 8; v.awake = true; knockCat(trainV*.6, s*8, 12); onSay("train"); } else { v.z = me.z = TRACK_Z + s*2; v.vz = 0; } }
+      if(was && !me.ride){ me.yawT = me.yaw; me.lift = me.y; }
+      if(me.ride){ me.lookT -= dt; if(me.lookT < 0 && !dragging) me.look *= Math.exp(-dt*3); const w = me.ride.h + me.look - me.yaw; me.yaw += Math.atan2(Math.sin(w), Math.cos(w))*ease(dragging ? 14 : 5); me.yawT = me.yaw; }
+      { let best = 1.7, was = doorway; doorway = null; if(me.inside){ if(Math.hypot(me.x - me.inside.x, me.z - me.inside.z - ROOM.d/2 + .6) < 1.9) doorway = me.inside.door; } else if(!me.ride && !me.down) for(const d of doors){ const q = Math.hypot(d.x - me.x, d.z - me.z); if(q < best && me.y < 1.2){ best = q; doorway = d; } } if(!!was !== !!doorway) rideBtn.dataset.on = ""; }
+      const near2 = !!rides.near() || !!doorway; if(rideBtn.hidden === (near2 || !!me.ride) || rideBtn.dataset.on !== String(!!me.ride)){ rideBtn.hidden = !near2 && !me.ride; rideBtn.dataset.on = !!me.ride; onSay(me.ride ? "riding" : doorway ? me.inside ? "exit" : "enter" : "foot"); }
+      jobT -= dt; if(jobT < 0){ jobT = .2; onJob(rides.job); }
+      goalT = me.inside ? .1 : clamp((me.x + 28)/(STATION_X + 28)*3, 0, 3);
+      const c = Math.cos(me.yaw), n = Math.sin(me.yaw), ch = Math.cos(me.pitch), sh = Math.sin(me.pitch), going = Math.hypot(me.vx, me.vz), full = (me.inside ? 5 : narrow ? 7.4 : 6.4) + (me.ride ? 1.4 + going*.07 : 0) + (me.ride?.spec.r > .8 ? 1.6 : 0);
+      // the camera trails a touch behind a change of speed instead of being bolted on
+      me.tx = lerp(me.tx, me.vx*.055, ease(4)); me.tz = lerp(me.tz, me.vz*.055, ease(4)); const X = me.x - me.tx, Z = me.z - me.tz;
+      const hit = d => blocked(X - c*ch*d, me.y + 1.1 + sh*d, Z + n*ch*d); let d = .3; while(d < full && !hit(d)) d += .2;
+      if(d < full){ let lo = d - .2, hi = d; for(let k = 0; k < 5; k++){ const mid = (lo + hi)/2; hit(mid) ? hi = mid : lo = mid; } d = Math.max(.3, lo); } else d = full;
+      // come in at once, go out only when it has stayed clear for a moment, or it pumps in and out past every tree
+      if(d < me.want - .02){ me.want = lerp(me.want, d, ease(16)); me.clear = .35; } else if((me.clear -= dt) < 0) me.want = lerp(me.want, d, ease(2.6));
+      me.dist = lerp(me.dist, me.want, ease(13));
+      me.lift = Math.abs(me.lift - me.y) > 12 ? me.y : lerp(me.lift, me.y, ease(me.ride ? 9 : 7));
+      const cx = X - c*ch*me.dist, cz = Z + n*ch*me.dist, up = Math.max(me.lift + 1.1 + sh*me.dist + (me.y < 1.5 && shaded(cx, cz) ? 0 : Math.max(0, full - me.dist)*.45), Math.max(surface(cx, cz), SEA) + .4);
+      me.up = me.up === undefined || Math.abs(me.up - up) > 6 ? up : lerp(me.up, up, ease(16)); const q2 = reduce ? 0 : rides.shake, ahead = me.ride ? 2.6 : 1.6;
+      P.set(cx + Math.sin(t*61)*q2, me.up + Math.sin(t*73)*q2, cz + Math.cos(t*67)*q2); L.set(X + c*ahead, me.lift + 1.25, Z - n*ahead);
+      const wide = (narrow ? 68 : 54) + (reduce ? 0 : clamp((going - 8)*.75, 0, 11)); if(Math.abs(camera.fov - wide) > .02){ camera.fov = lerp(camera.fov, wide, ease(4)); camera.updateProjectionMatrix(); }
       for(const f of fish) if(f.visible && Math.hypot(f.userData.x - me.x, f.userData.z - me.z) < 1.05 && Math.abs(f.userData.y - (me.y + .8)) < 1){ f.visible = false; onSound("fish"); onScore(++score, fish.length); if(score === fish.length) me.meow = 3; }
-      home.hidden = !(me.x < -185 || me.x > 305 || me.z < -120 || me.z > 145);
+      home.hidden = !!me.ride || !!me.inside || !(me.x < -262 || me.x > 545 || me.z < -120 || me.z > 150);
       sea.position.set(me.x, SEA, me.z);
-      const at = SHOP_X.findIndex(x => Math.abs(me.x - x) < 5 && me.z < 3.2 && me.z > -2.2);
+      const at = me.inside ? me.inside.door.shop ?? -1 : SHOP_X.findIndex(x => !me.ride && Math.abs(me.x - x) < 5 && me.z < 3.2 && me.z > -2.2);
       if(at !== near){ near = at; site.hidden = at < 0; if(at >= 0){ site.href = urls[at]; site.firstElementChild.textContent = new URL(urls[at]).hostname; } }
     }else{
       v3.copy(a.p).lerp(b.p, f); if(snap || reduce) P.copy(v3); else P.lerp(v3, 1 - Math.exp(-dt*14));
@@ -934,7 +1029,11 @@ export async function createTown({canvas, progress, reduce, urls, onScore, onSou
     clouds.forEach((c, n) => c.m.position.x = c.x + camera.position.x*c.k + (reduce ? 0 : Math.sin(t*.02 + n)*3));
     const [nx, ny, nv] = name.userData.home; name.position.set(nx, ny + scrollY/H*nv, -150); name.visible = !playing && scrollY < H*1.2;
     ring.position.set(camera.position.x, 0, camera.position.z);
-    const sz = playing ? me.z : 0; sun.target.position.set(L.x, 0, sz); sun.position.set(L.x + lerp(15, 30, clamp(tod/2, 0, 1)), lerp(34, 17, clamp(tod/2, 0, 1)) + (playing ? 12 : 0), 27 + sz);
+    const sz = playing ? me.z : 0; sun.target.position.set(L.x, 0, sz); sun.position.set(L.x + lerp(15, 30, clamp(tod/2, 0, 1)), me.inside ? 17 : lerp(34, 17, clamp(tod/2, 0, 1)) + (playing ? 12 : 0), 27 + sz);
+    { // move the shadow map by whole texels, or every edge crawls as the camera travels
+      const s = sun.shadow.camera, n = sun.shadow.mapSize.x, z = v3.copy(sun.position).sub(sun.target.position).normalize(), rx = z.z, rz = -z.x, m = Math.hypot(rx, rz), ax = rx/m, az = rz/m, ux = z.y*az, uy = z.z*ax - z.x*az, uz = -z.y*ax, o = sun.target.position;
+      const a = o.x*ax + o.z*az, b = o.x*ux + o.y*uy + o.z*uz, tx = (s.right - s.left)/n, ty = (s.top - s.bottom)/n, da = Math.round(a/tx)*tx - a, db = Math.round(b/ty)*ty - b, X = ax*da + ux*db, Y = uy*db, Z = az*da + uz*db;
+      o.x += X; o.y += Y; o.z += Z; sun.position.x += X; sun.position.y += Y; sun.position.z += Z; }
 
     /* trains and crossing */
     let ex;
@@ -942,6 +1041,7 @@ export async function createTown({canvas, progress, reduce, urls, onScore, onSou
       playT = (playT + dt) % 58; const u = playT;
       ex = u < 26 ? -137 + 260*(1 - (1 - u/26)**1.6) : u < 34 ? STATION_X - 3 : -13 + (STATION_X + 10) + 134*Math.min(1, (u - 34)/16)**1.6; express.visible = u < 50; train[0] = ex;
     }else{ ex = ((t*13 + 62) % 210) - 125; express.visible = ex < 84; }
+    { const v = (ex - express.position.x)/(dt || .016); trainV = Math.abs(v) < 60 ? v : 0; }
     express.position.x = ex; express.position.y = .1;
     trainDue = ex > -52 && ex < 14; const on = Math.floor(t*2.4) % 2;
     arm.rotation.z = lerp(arm.rotation.z, trainDue ? 0 : -1.25, reduce ? 1 : 1 - Math.exp(-dt*3));
@@ -952,29 +1052,39 @@ export async function createTown({canvas, progress, reduce, urls, onScore, onSou
 
     /* cat */
     if(!playing) me.floor = 0;
-    me.vy -= 21*dt; me.y += me.vy*dt;
-    if(me.y <= me.floor || (me.ground && me.y - me.floor < .4)){ if(!me.ground && me.vy < -3){ onSound(me.swim ? "splash" : "land"); spray(me.swim ? 18 : 6, me.swim, me.x, me.swim ? SEA : me.floor + .1, me.z); } me.y = me.floor; me.vy = 0; me.ground = true; } else me.ground = false; // the second half keeps paws down on slopes and steps
+    const sat = playing ? me.ride : null, stood = me.ground;
+    if(!sat){ me.vy -= 21*dt; me.y += me.vy*dt; }
+    if(sat) me.ground = true;
+    else if(me.down && me.y <= me.floor && me.vy < -5 && !me.swim){ me.y = me.floor; me.vy *= -.35; me.rollV *= .6; onSound("land"); spray(4, false, me.x, me.floor + .1, me.z); }
+    else if(me.y <= me.floor || (me.ground && me.y - me.floor < .4)){ if(!me.ground && me.vy < -3){ onSound(me.swim ? "splash" : "land"); spray(me.swim ? 18 : 6, me.swim, me.x, me.swim ? SEA : me.floor + .1, me.z); me.squash = clamp(-me.vy*.022, 0, .3); } me.y = me.floor; me.vy = 0; me.ground = true; } else me.ground = false; // the second half keeps paws down on slopes and steps
     const air = !me.ground, wade = me.swim && me.ground;
     const speed = Math.hypot(me.vx, me.vz), run = Math.min(1, speed/3); me.step += dt*(4 + Math.min(speed, 12)*1.35);
-    const beat = Math.floor(me.step/Math.PI); if(beat !== me.beat){ me.beat = beat; if(speed > 1.5 && me.ground){ onSound(me.swim ? "paddle" : "step"); if(playing) spray(me.swim ? 3 : 1, me.swim, me.x - me.vx*.07, me.swim ? SEA : me.y + .1, me.z - me.vz*.07); } }
+    const beat = Math.floor(me.step/Math.PI); if(beat !== me.beat){ me.beat = beat; if(speed > 1.5 && me.ground && !sat && !me.down){ onSound(me.swim ? "paddle" : "step"); if(playing) spray(me.swim ? 3 : 1, me.swim, me.x - me.vx*.07, me.swim ? SEA : me.y + .1, me.z - me.vz*.07); } }
     // facing is an angle that takes the short way round, turning through the camera side
-    if(playing){ if(speed > .4) me.aim = Math.atan2(-me.vz, me.vx); }
+    if(playing){ if(speed > .4 && !me.down) me.aim = Math.atan2(-me.vz, me.vx); }
     else if(speed > .4) me.aim = me.vx >= 0 ? -.12 : -Math.PI + .12; else me.aim = me.aim < -1.5 ? -Math.PI + .55 : -.55;
     const turn = playing ? Math.atan2(Math.sin(me.aim - me.face), Math.cos(me.aim - me.face)) : me.aim - me.face;
-    me.face += turn*(1 - Math.exp(-dt*(reduce ? 60 : playing ? 12 : 8)));
-    cat.position.set(me.x, me.y + (wade ? Math.sin(t*2.6)*.06 : 0), me.z); ripple.visible = wade; if(wade){ const k = (t*.9) % 1; ripple.position.set(me.x, SEA + .04, me.z); ripple.scale.setScalar(.8 + k*1.1); ripple.material.opacity = .8*(1 - k); } cat.rotation.y = me.face;
-    legs.forEach((l, n) => l.rotation.z = air ? (n < 2 ? .9 : -.9) : Math.sin(me.step + (n % 3 ? Math.PI : 0))*.75*run);
-    body.position.y = Math.abs(Math.sin(me.step))*.05*run; body.rotation.z = air ? clamp(me.vy*.05, -.3, .35) : 0;
-    head.rotation.z = Math.sin(t*1.1)*.05; head.rotation.y = speed > .4 || playing ? 0 : -.5 + Math.sin(t*.5)*.18;
-    tail.forEach((s, n) => { s.rotation.z = (n ? .16 : .95) + Math.sin(t*2.1 - n*.6)*.13; s.rotation.x = Math.sin(t*1.5 - n*.5)*.07; });
+    me.lean = lerp(me.lean || 0, playing && !air ? clamp(turn*.35, -.3, .3)*Math.min(1, speed/8) : 0, 1 - Math.exp(-dt*9)); me.face += turn*(1 - Math.exp(-dt*(reduce ? 60 : playing ? 12 : 8)));
+    if(sat) me.face = me.aim = sat.h;
+    me.show = me.show == null || air || !stood || me.swim || Math.abs(me.show - me.y) > .5 ? me.y : lerp(me.show, me.y, 1 - Math.exp(-dt*24)); // glide over kerbs
+    me.squash = (me.squash || 0)*Math.exp(-dt*9);
+    cat.position.set(me.x, me.show + (wade ? Math.sin(t*2.6)*.06 : 0), me.z); ripple.visible = wade; if(wade){ const k = (t*.9) % 1; ripple.position.set(me.x, SEA + .04, me.z); ripple.scale.setScalar(.8 + k*1.1); ripple.material.opacity = .8*(1 - k); } cat.rotation.set(0, me.face, 0, "YXZ");
+    const gallop = playing ? smooth(9, 12, speed) : 0; // from a trot, legs in diagonal pairs, to a bound, front then back
+    legs.forEach((l, n) => l.rotation.z = air ? lerp(n < 2 ? .9 : -.9, n < 2 ? -.5 : .5, smooth(2, -7, me.vy)) : lerp(Math.sin(me.step + (n % 3 ? Math.PI : 0))*.75, Math.sin(me.step*.8 + (n < 2 ? 0 : 2.5) + (n % 2)*.35)*1.05, gallop)*run);
+    body.position.y = Math.abs(Math.sin(me.step))*.05*run*(1 - gallop) + Math.max(0, Math.sin(me.step*.8))*.13*gallop; const pitch = air ? clamp(me.vy*.05, -.3, .35) : Math.sin(me.step*.8 + .8)*.13*gallop; body.rotation.z = playing ? lerp(body.rotation.z, pitch, 1 - Math.exp(-dt*16)) : pitch; body.rotation.x = me.lean;
+    { const k = playing ? me.squash : 0, w = 1 + k*.5 + Math.sin(me.step*.8)*.05*gallop; cat.scale.set(1.12*w, 1.12*(1 - k), 1.12*(1 + k*.5)); }
+    head.rotation.z = Math.sin(t*1.1)*.05; head.rotation.y = playing ? lerp(head.rotation.y, clamp(turn*.9, -.7, .7), 1 - Math.exp(-dt*10)) : speed > .4 ? 0 : -.5 + Math.sin(t*.5)*.18;
+    tail.forEach((s, n) => { s.rotation.z = (n ? .16 : .95) + Math.sin(t*2.1 - n*.6)*.13; s.rotation.x = Math.sin(t*1.5 - n*.5)*.07 - me.lean*.5; });
+    if(playing) seated(sat, t, dt);
     const shut = (t % 4.2) < .13; head.userData.eyes.forEach((e, n) => { if(n % 2) e.visible = !shut; else e.scale.y = shut ? .012 : .085; });
     fish.forEach((m, n) => { if(m.visible){ m.rotation.y = Math.sin(t*1.6 + n)*.7; m.position.y = m.userData.y + Math.sin(t*2.4 + n)*.1; } });
+    if(!playing) stars.visible = false;
     me.meow -= dt; bubble.classList.toggle("on", me.meow > 0);
     if(me.meow > 0){ v3.set(me.x + (me.aim < -1.5 ? -1 : .9), me.y + 2.2, me.z).project(camera); bubble.style.transform = `translate(${clamp((v3.x + 1)/2*W, 10, W - 100)}px,${(1 - v3.y)/2*H - 24}px)`; }
 
     live(t, dt); drift(dt); glowworms(t);
     const near01 = (x, z, r) => clamp(1 - Math.hypot(x - L.x, z - (playing ? me.z : 0))/r, 0, 1);
-    onEnv({tod, sea:playing ? clamp(1 - shore(me.x, me.z)/38, 0, 1) : 1 - smooth(4, 40, L.x)*.9, bell:trainDue ? near01(CX, -8, 60) : 0, rail:express.visible ? near01(express.position.x, TRACK_Z, 42) : 0});
+    onEnv({tod, sea:playing ? clamp(1 - shore(me.x, me.z)/38, 0, 1) : 1 - smooth(4, 40, L.x)*.9, bell:trainDue ? near01(CX, -8, 60) : 0, rail:express.visible ? near01(express.position.x, TRACK_Z, 42) : 0, motor:sat ? .25 + .75*Math.min(1, Math.abs(sat.f || 0)/sat.spec.top) : 0, deep:sat && sat.kind !== "scooter"});
 
     renderer.render(scene, camera);
   }
@@ -985,5 +1095,5 @@ export async function createTown({canvas, progress, reduce, urls, onScore, onSou
     for(let n = 0; n < parts.length;){ const t0 = performance.now(); do parts[n++].visible = true, renderer.render(scene, camera); while(n < parts.length && performance.now() - t0 < 7); await breathe(); } }
   // the page decides when to draw: the loading train needs the graphics card to itself
   const run = on => { cancelAnimationFrame(raf); if(on){ last = performance.now(); raf = requestAnimationFrame(tick); } };
-  return {run, play, cat:me, surface, solid};
+  return {run, play, cat:me, surface, solid, get rides(){ return rides; }};
 }
