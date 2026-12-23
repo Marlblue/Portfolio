@@ -155,6 +155,16 @@ footer a:hover{background:var(--sun);color:var(--ink)}
 .map kbd,.atlas kbd{font:700 .8rem/1 var(--body);border:2px solid currentColor;border-radius:6px;padding:.25rem .4rem}
 .fade{position:absolute;inset:0;background:var(--ink);opacity:0;transition:opacity .2s}
 .fade.on{opacity:1}
+/* the end of the round */
+.hud,.map,.stick,.jump,.ride,.score{transition:opacity .35s}
+.finale :is(.hud,.map,.stick,.jump,.ride,.site,.tip,.talk){opacity:0!important;pointer-events:none}
+.bye{position:absolute;left:0;right:0;bottom:calc(9vh + var(--low));display:flex;flex-direction:column;align-items:center;gap:1.1rem;padding:0 var(--pad);pointer-events:none;animation:bye .6s var(--ease)}
+.bye[hidden]{display:none}
+@keyframes bye{from{opacity:0;transform:translateY(18px)}}
+.bye p{font:400 clamp(2rem,5.4vw,4.4rem)/1.1 var(--display);text-align:center}
+.bye div{display:flex;flex-wrap:wrap;justify-content:center;gap:.7rem}
+.bye .btn{pointer-events:auto}
+.play:has(.bye:not([hidden])) :is(.stick,.jump,.ride,.site,.tip,.map){visibility:hidden}
 /* first visit: the cat loads its parcels while the town is built. Only transform and opacity move, so it never stutters. */
 .pack{position:fixed;inset:0;z-index:6;overflow:hidden;background:var(--sun);outline:0;box-shadow:none;pointer-events:auto;animation:p-in .32s cubic-bezier(.3,.8,.4,1)}
 .pack[hidden]{display:none}
@@ -239,6 +249,8 @@ footer a:hover{background:var(--sun);color:var(--ink)}
 @media (max-width:860px) and (pointer:coarse){
   .jump{width:88px;height:88px;bottom:calc(2.6rem + var(--low))}
   .ride,.ride[data-on=true]{bottom:calc(9rem + var(--low))}
+  /* the shop's link sits above the stick, clear of its sign */
+  .site,.site:hover{left:var(--pad);top:auto;bottom:calc(11.4rem + var(--low));transform:none;padding-inline:1rem;font-size:1rem}
 }
 @media (max-width:380px){.job{gap:.45rem;padding:0 .6rem}.job b{font-size:.9rem}.job span{font-size:.78rem}}
 /* a phone held sideways: wide but very short */
@@ -261,8 +273,8 @@ footer a:hover{background:var(--sun);color:var(--ink)}
   .job span{white-space:nowrap;display:block;font-size:1rem}
   .score{order:0;margin-left:0;height:46px}
   .map{width:132px;height:88px;top:4.3rem;bottom:auto}
-  .site{top:4.3rem}
-  .toast{top:8rem;font-size:1.3rem}
+  .site,.site:hover{left:50%;top:auto;bottom:calc(1.3rem + var(--low));transform:translateX(-50%)}
+  .toast{top:4.6rem;font-size:1.3rem}
   .stick{width:112px;height:112px;bottom:calc(1.1rem + var(--low))}
   .jump{width:84px;height:84px;bottom:calc(1.3rem + var(--low))}
   .ride,.ride[data-on=true]{bottom:calc(7.4rem + var(--low))}

@@ -789,7 +789,7 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
     }
   });
   const [pupil, shopper, cyclist, pinkCat, gardenCat] = folk.filter(f => f.a !== undefined); // the ones on the move
-  const talk = document.getElementById("talk"); let talker = null;
+  const talk = document.getElementById("talk"), bye = document.getElementById("bye"); let talker = null;
   function live(t, dt){
     let best = 2.8, who = null;
     for(const f of folk){
@@ -800,7 +800,7 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
       const d = playing && !me.ride && !me.down ? Math.hypot(f.x - me.x, f.z - me.z, (f.y - me.y)*.6) : 99, close = f.close = d < (f.close ? 3.1 : 2.6); // a little slack, so nobody dithers at the edge
       if(d < best){ best = d; who = f; }
       if(f.a !== undefined){
-        const ahead = playing && Math.abs(me.z - f.z) < 1.4 && (me.x - f.x)*f.dir > 0 && Math.abs(me.x - f.x) < 3.2, go = !reduce && !(close || ahead);
+        const ahead = playing && Math.abs(me.z - f.z) < 1.4 && (me.x - f.x)*f.dir > 0 && Math.abs(me.x - f.x) < 3.2, off = (me.x - f.x)*f.dir, waits = playing && f.kind === "bike" && off > 8 && off < 14 && (hold || !bye.hidden), go = !reduce && !(close || ahead || waits); // the cyclist does not ride through the fireworks
         f.pace = lerp(f.pace ?? f.v, go ? f.v : 0, 1 - Math.exp(-dt*5)); f.x += f.dir*f.pace*dt; f.step = (f.step || 0) + f.pace*dt*(f.k ? 5.5 : f.kind === "bike" ? 2 : 3.4);
         const [lo, hi] = !playing && f.beat || [Math.min(f.a, f.b), Math.max(f.a, f.b)];
         if(f.x > hi){ f.dir = -1; if(!playing) f.x = hi; } else if(f.x < lo){ f.dir = 1; if(!playing) f.x = lo; }
@@ -903,19 +903,18 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
   canvas.addEventListener("pointermove", e => { if(!playing) canvas.style.cursor = pick(e) ? "pointer" : ""; });
   canvas.addEventListener("click", e => { if(playing) return; const o = pick(e); if(!o) return; if(o === catHit){ hop(); me.meow = 1.4; onSound("meow"); } else open(o.userData.url, "_blank", "noopener"); });
   // mouse: drag to look round. Touch: the first finger is a stick, anywhere on screen.
-  const eye = {on:false, id:-1, x:0, y:0}, stick = document.getElementById("stick"), knob = stick.firstElementChild, RUN = 74; let held = "";
+  const eye = {on:false, id:-1, x:0, y:0}, stick = document.getElementById("stick"), knob = stick.firstElementChild, RUN = 60; let held = "";
+  // the stick never moves: it is worked from its own centre, and a thumb may land a little outside the ring
+  const base = () => { const r = stick.getBoundingClientRect(); return [r.left + r.width/2, r.top + r.height/2]; };
+  const onStick = e => { const [x, y] = base(); return Math.hypot(e.clientX - x, e.clientY - y) < stick.offsetWidth*.5 + 34; };
   const look = (dx, dy) => { if(me.ride){ me.look -= dx; me.lookT = 1.2; } else me.yawT -= dx; me.pitch = clamp(me.pitch + dy, .08, 1.05); };
-  canvas.addEventListener("pointerdown", e => { if(playing && e.pointerType !== "mouse" && !eye.on && (e.clientX > W*.58 || ptr.down)){ Object.assign(eye, {on:true, id:e.pointerId, x:e.clientX, y:e.clientY}); canvas.setPointerCapture(e.pointerId); } });
+  canvas.addEventListener("pointerdown", e => { if(playing && e.pointerType !== "mouse" && !eye.on && (ptr.down || !onStick(e))){ Object.assign(eye, {on:true, id:e.pointerId, x:e.clientX, y:e.clientY}); canvas.setPointerCapture(e.pointerId); } });
   canvas.addEventListener("pointermove", e => { if(playing && eye.on && e.pointerId === eye.id){ look((e.clientX - eye.x)*.0085, (e.clientY - eye.y)*.0055); eye.x = e.clientX; eye.y = e.clientY; } });
-  /* the stick rests in its corner, jumps under the thumb, and follows if the thumb slides too far */
   function thumb(){
-    const on = ptr.down && ptr.touch; let dx = 0, dy = 0, far = 0;
-    if(on){ dx = ptr.cx - ptr.ox; dy = ptr.cy - ptr.oy; far = Math.hypot(dx, dy); if(far > 88){ ptr.ox += dx*(1 - 88/far); ptr.oy += dy*(1 - 88/far); dx *= 88/far; dy *= 88/far; far = 88; } }
-    const now = on ? `${ptr.ox | 0},${ptr.oy | 0},${dx | 0},${dy | 0}` : ""; if(now === held) return; held = now;
-    stick.classList.toggle("on", on); stick.classList.toggle("run", far > RUN); const k = far > 44 ? 44/far : 1; knob.style.transform = on ? `translate(${dx*k}px,${dy*k}px)` : "";
-    stick.style.transform = on ? `translate(${ptr.ox - stick.offsetLeft - stick.offsetWidth/2}px,${ptr.oy - stick.offsetTop - stick.offsetHeight/2}px)` : "";
+    const on = ptr.down && ptr.touch, dx = on ? ptr.cx - ptr.ox : 0, dy = on ? ptr.cy - ptr.oy : 0, far = Math.hypot(dx, dy), now = on ? `${dx | 0},${dy | 0}` : ""; if(now === held) return; held = now;
+    stick.classList.toggle("on", on); stick.classList.toggle("run", far > RUN); const k = far > 42 ? 42/far : 1; knob.style.transform = on ? `translate(${dx*k}px,${dy*k}px)` : "";
   }
-  canvas.addEventListener("pointerdown", e => { if(playing && !ptr.down && e.pointerId !== eye.id){ ptr.down = true; ptr.id = e.pointerId; ptr.touch = e.pointerType !== "mouse"; ptr.ox = ptr.cx = e.clientX; ptr.oy = ptr.cy = e.clientY; canvas.setPointerCapture(e.pointerId); } });
+  canvas.addEventListener("pointerdown", e => { if(playing && !ptr.down && e.pointerId !== eye.id){ ptr.down = true; ptr.id = e.pointerId; ptr.touch = e.pointerType !== "mouse"; ptr.ox = ptr.cx = e.clientX; ptr.oy = ptr.cy = e.clientY; if(ptr.touch) [ptr.ox, ptr.oy] = base(); canvas.setPointerCapture(e.pointerId); } });
   canvas.addEventListener("pointermove", e => { if(playing && ptr.down && !ptr.touch) look(e.movementX*.006, e.movementY*.004); });
   const jump = document.getElementById("jump"), rideBtn = document.getElementById("ride"); let brake = false;
   jump.addEventListener("pointerdown", e => { e.preventDefault(); brake = !!me.ride; hop(); }); ["pointerup", "pointercancel", "pointerleave"].forEach(n => jump.addEventListener(n, () => brake = false));
@@ -998,8 +997,8 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
   /* ---------- the loop ---------- */
   const P = new THREE.Vector3(), L = new THREE.Vector3(), A = new THREE.Color(), B = new THREE.Color(), v3 = new THREE.Vector3();
   /* the round is done: night falls, and the camera turns to the fireworks over the station */
-  let hold = 0, moonlit = false, cutT = 0;
-  function allDone(){ moonlit = true; hold = 2.6; me.vx = me.vz = 0; courier.finale(STATION_X, -48); me.meow = 2; onSound("meow"); onSay("end"); }
+  let hold = 0, moonlit = false, cutT = 0, gaze = 0;
+  function allDone(){ moonlit = true; hold = 4.4; me.vx = me.vz = 0; courier.finale(STATION_X, -48); me.meow = 2; onSound("meow"); onSay("end"); }
   /* things that never move need no arithmetic every frame; small signs are dropped once they are specks */
   const specks = [];
   const freeze = o => { if(!o || o.userData.still || o.userData.turns) return; o.updateMatrixWorld(true); o.updateMatrixWorld = () => {}; o.userData.still = true; };
@@ -1038,7 +1037,7 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
     let goalT;
     if(playing){
       let ax = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0), az = (keys.ArrowUp || keys.KeyW ? 1 : 0) - (keys.ArrowDown || keys.KeyS ? 1 : 0);
-      thumb(); if(ptr.down && ptr.touch){ const dx = (ptr.cx - ptr.ox)/50, dy = (ptr.oy - ptr.cy)/50, m = Math.hypot(dx, dy); if(m > .15){ const k = Math.min(1, m)/m; ax = dx*k; az = dy*k; } }
+      thumb(); if(ptr.down && ptr.touch){ const dx = (ptr.cx - ptr.ox)/42, dy = (ptr.oy - ptr.cy)/42, m = Math.hypot(dx, dy); if(m > .15){ const k = Math.min(1, m)/m; ax = dx*k; az = dy*k; } }
       const m = Math.hypot(ax, az); if(m > 1 && !me.ride){ ax /= m; az /= m; }
       const ease = rate => 1 - Math.exp(-dt*rate), was = me.ride, dragging = ptr.down && !ptr.touch || eye.on;
       me.safe = Math.max(rides.map.open || passing ? .5 : 0, me.safe - dt); if(hold){ ax = az = 0; me.safe = Math.max(me.safe, .5); hold = Math.max(0, hold - dt); me.yawT = lerp(me.yawT, me.yaw + Math.atan2(Math.cos(me.yaw), Math.sin(me.yaw)), 1 - Math.exp(-dt*5)); me.pitch = lerp(me.pitch, .1, 1 - Math.exp(-dt*4)); } if(passing) ax = az = 0; city.turn(t); if(keys.Space) hop();
@@ -1072,7 +1071,7 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
       me.lift = Math.abs(me.lift - me.y) > 12 ? me.y : lerp(me.lift, me.y, ease(me.ride ? 9 : 7));
       const cx = X - c*ch*me.dist, cz = Z + n*ch*me.dist, up = Math.max(me.lift + 1.1 + sh*me.dist + (me.y < 1.5 && shaded(cx, cz) ? 0 : Math.max(0, full - me.dist)*.45), Math.max(surface(cx, cz), SEA) + .4);
       me.up = me.up === undefined || Math.abs(me.up - up) > 6 ? up : lerp(me.up, up, ease(16)); const q2 = reduce ? 0 : rides.shake, ahead = me.ride ? 2.6 : 1.6;
-      P.set(cx + Math.sin(t*61)*q2, me.up + Math.sin(t*73)*q2, cz + Math.cos(t*67)*q2); L.set(X + c*ahead, me.lift + 1.25, Z - n*ahead);
+      P.set(cx + Math.sin(t*61)*q2, me.up + Math.sin(t*73)*q2, cz + Math.cos(t*67)*q2); gaze = lerp(gaze, hold ? 1 : 0, ease(2)); L.set(X + c*ahead, me.lift + 1.25 + gaze*(narrow ? 1.9 : 1.5), Z - n*ahead); // up, for the fireworks
       const wide = (narrow ? 68 : 54) + (reduce ? 0 : clamp((going - 8)*.75, 0, 11)); if(Math.abs(camera.fov - wide) > .02){ camera.fov = lerp(camera.fov, wide, ease(4)); camera.updateProjectionMatrix(); }
       for(const f of fish) if(f.visible && Math.hypot(f.userData.x - me.x, f.userData.z - me.z) < 1.05 && Math.abs(f.userData.y - (me.y + .8)) < 1){ f.visible = false; onSound("fish"); onScore(++score, fish.length); if(score === fish.length) me.meow = 3; }
       home.hidden = !!me.ride || !!me.inside || !(me.x < -262 || me.x > 545 || me.z < -120 || me.z > 150);

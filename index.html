@@ -108,6 +108,10 @@ document.documentElement.classList.add("loading");setTimeout(()=>document.docume
   <button class="btn go ride" id="ride" type="button" hidden><span>Ride</span><kbd>E</kbd></button>
   <button class="btn jump" id="jump" type="button">Jump</button>
   <p class="tip" id="tip">Arrow keys or WASD to walk, Shift to run, Space to jump, E to ride or go indoors, M for the map. Six parcels, six shops: follow the yellow light.</p>
+  <div class="bye" id="bye" role="dialog" aria-labelledby="byeTitle" hidden>
+    <p class="sub big" id="byeTitle">Got a project?</p>
+    <div><a class="btn go" id="byeMail" href="mailto:hilmyhafizh938@gmail.com">Email me</a><button class="btn" type="button" id="byeStay">Keep playing</button></div>
+  </div>
   <div class="pack" id="pack" tabindex="-1" role="status" hidden>
     <p class="sub big">Packing six parcels</p>
     <div class="p-road" aria-hidden="true"><i></i></div>

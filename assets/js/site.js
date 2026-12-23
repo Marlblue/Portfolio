@@ -1,6 +1,6 @@
 /* Page behaviour: scrolling, and handing the scroll position to the town. */
 const WIN = "All 20 found. The cat is very full.";
-const TOUCH = "Left thumb walks, push further to run. Right thumb looks around. Follow the yellow light.";
+const TOUCH = "Stick to walk, push it to the edge to run. Drag anywhere else to look around. Follow the yellow light.";
 /* a short buzz, where the phone can */
 const BUZZ = {hit:60, train:120, parcel:[30, 40, 60], end:[40, 60, 40, 60, 120], paid:40, wet:30};
 /* what play mode calls out */
@@ -12,10 +12,16 @@ const SHOUT = {
 const PLACE = {gate:"The red gate", light:"The lighthouse", pier:"The pier", tower:"Hikari Tower", park:"The park", wheel:"The big wheel", base:"Timed deliveries", station:"the station"};
 const SHOPS = [...document.querySelectorAll(".project h3")].map(h => h.textContent);
 const VERB = {riding:"Get off", foot:"Ride", enter:"Go in", exit:"Go out"};
-let toastT, tipT, drifted = false;
+let toastT, tipT, endT, drifted = false;
+/* the round is over: clear the screen for the fireworks, then ask the question the whole town leads up to */
+function ending(on){
+  const root = document.documentElement, bye = document.getElementById("bye"); clearTimeout(endT); root.classList.toggle("finale", on); bye.hidden = true;
+  if(on) endT = setTimeout(() => { root.classList.remove("finale"); bye.hidden = false; document.getElementById("byeStay").focus({preventScroll:true}); }, 4600);
+}
 function say(kind, v){
   const ride = document.getElementById("ride"), jump = document.getElementById("jump");
   if(VERB[kind]){ const on = kind === "riding"; ride.firstElementChild.textContent = VERB[kind]; jump.textContent = on ? "Drift" : "Jump"; if(on && !drifted){ drifted = true; const tip = document.getElementById("tip"); tip.textContent = matchMedia("(pointer: coarse)").matches ? "Hold Drift in a corner, then let go for a boost." : "Hold Space in a corner to drift, then let go for a boost."; tip.hidden = false; clearTimeout(tipT); tipT = setTimeout(() => tip.hidden = true, 6000); } return; }
+  if(kind === "end") ending(true);
   if(BUZZ[kind] && !reduce) navigator.vibrate?.(BUZZ[kind]);
   const el = document.getElementById("toast"), s = SHOUT[kind]; el.textContent = typeof s === "function" ? s(v) : s; el.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove("on"), 1700);
 }
@@ -156,10 +162,11 @@ if(town){
   }
   const stop = () => {
     if(!root.classList.contains("playing")) return;
-    visit++; fade.classList.remove("on"); pack.hidden = true;
+    visit++; fade.classList.remove("on"); pack.hidden = true; ending(false);
     root.classList.remove("playing"); root.style.overflow = ""; main.inert = false; lenis?.start();
     town.play(false); town.run(true); if(document.fullscreenElement) document.exitFullscreen().catch(() => {}); from.focus({preventScroll:true});
   };
+  document.getElementById("byeStay").addEventListener("click", () => { ending(false); close.focus({preventScroll:true}); });
   // a head start, unseen, for anyone about to press it
   ["pointerenter", "focus"].forEach(e => open.addEventListener(e, () => { if(!root.classList.contains("loading")) town.build().catch(() => {}); }));
   document.getElementById("world").addEventListener("pointerdown", () => { if(coarse && root.classList.contains("playing") && tip.textContent === TOUCH) setTimeout(() => { if(tip.textContent === TOUCH) tip.hidden = true; }, 2500); }); // read it, tried it, gone
@@ -167,8 +174,9 @@ if(town){
   addEventListener("keydown", e => { if(!root.classList.contains("playing")) return;
     const site = document.getElementById("site");
     const atlas = document.getElementById("atlas"), mapOpen = document.getElementById("mapOpen"), inMap = !atlas.hidden;
+    const bye = document.getElementById("bye"); if(e.key === "Escape" && !bye.hidden && !inMap){ document.getElementById("byeStay").click(); return; }
     if(e.key === "Escape") inMap ? document.getElementById("atlasClose").click() : stop();
-    if(e.key === "Tab"){ e.preventDefault(); const l = (inMap ? ["atlasClose", "zoomIn", "zoomOut"].map(i => document.getElementById(i)) : [close, soundButtons[1], site, document.getElementById("home"), document.getElementById("ride"), mapOpen]).filter(b => !b.hidden); l[(l.indexOf(document.activeElement) + 1) % l.length].focus(); }
+    if(e.key === "Tab"){ e.preventDefault(); const l = (inMap ? ["atlasClose", "zoomIn", "zoomOut"].map(i => document.getElementById(i)) : [...(bye.hidden ? [] : [document.getElementById("byeMail"), document.getElementById("byeStay")]), close, soundButtons[1], site, document.getElementById("home"), document.getElementById("ride"), mapOpen]).filter(b => !b.hidden); l[(l.indexOf(document.activeElement) + 1) % l.length].focus(); }
     // next to a shop, Enter goes in rather than pressing Exit
     if(e.key === "Enter" && !site.hidden && !inMap && document.activeElement !== mapOpen && !e.repeat && !document.activeElement.classList.contains("sound")){ e.preventDefault(); site.click(); } });
   if(/[?&]play/.test(location.search)) start();
