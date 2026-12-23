@@ -84,11 +84,28 @@ document.querySelectorAll('a[href^="#"]').forEach(a => a.addEventListener("click
   lenis ? lenis.scrollTo(y, {duration:1.8}) : scrollTo(0, y);
 }));
 
+/* The town is built behind a closed barrier. Only then does the train run, with the town paused, so nothing
+   competes with it for the graphics card. When it has passed, the barrier lifts. */
+const loader = document.getElementById("loader");
+async function openCrossing(){
+  const frames = async n => { while(n--) await new Promise(requestAnimationFrame); };
+  town?.run(true); await frames(6);
+  if(!reduce){
+    town?.run(false); await frames(2);
+    loader.classList.add("pass");
+    await new Promise(r => setTimeout(r, 2000));
+    town?.run(true); await frames(3);
+  }
+  loader.classList.add("open");
+  setTimeout(() => { document.documentElement.classList.remove("loading"); loader.remove(); lenis?.start(); }, reduce ? 0 : 1080);
+}
+lenis?.stop();
+
 let town = null;
 try{
   await Promise.all([document.fonts.load('80px "Dela Gothic"', "HILMY"), document.fonts.load('80px "Dela Gothic"', "学校")]);
   const { createTown } = await import("./town.js");
-  town = createTown({
+  town = await createTown({
     canvas: document.getElementById("world"), progress, reduce,
     urls: [...document.querySelectorAll(".project a")].map(a => a.href),
     onSound: name => sound?.hit(name), onEnv: e => sound?.env(e),
@@ -105,6 +122,8 @@ try{
   console.warn("Town could not start:", err);
   document.getElementById("playOpen").parentElement.remove();
 }
+
+openCrossing();
 
 if(town){
   const open = document.getElementById("playOpen"), close = document.getElementById("playClose");

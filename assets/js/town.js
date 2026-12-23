@@ -1,7 +1,7 @@
 /* A small seaside town, drawn entirely in code.
    x runs along the street, +z comes towards the camera, y is up.
    The camera travels along x as the page scrolls, and the day passes with it. */
-import * as THREE from "three";
+import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"; // full address, so it can be preloaded safely
 
 const DISPLAY = '"Dela Gothic", sans-serif';
 const SHOP_X = [24, 40, 56, 72, 88, 104];
@@ -16,28 +16,36 @@ const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t
 const raw = hex => new THREE.Color().setHex(hex, THREE.LinearSRGBColorSpace); // sRGB numbers for shaders that write sRGB directly
 
 /* ---------- batches: many simple parts, one draw call, plus an ink outline ---------- */
+const IDENTITY = new THREE.Matrix4(), NM = new THREE.Matrix3(), known = new WeakMap();
+// per shape, once: its triangles, and which face normals meet at each corner
+function facets(geo){
+  let f = known.get(geo); if(f) return f;
+  const g = geo.index ? geo.toNonIndexed() : geo, p = g.attributes.position.array, n = g.attributes.normal.array, at = new Map(), meet = [];
+  for(let i = 0; i < p.length; i += 3){
+    const k = `${Math.round(p[i]*1e4)},${Math.round(p[i+1]*1e4)},${Math.round(p[i+2]*1e4)}`; let l = at.get(k); if(!l) at.set(k, l = []);
+    let seen = false; for(let j = 0; j < l.length; j += 3) if(l[j]*n[i] + l[j+1]*n[i+1] + l[j+2]*n[i+2] > .98){ seen = true; break; }
+    if(!seen) l.push(n[i], n[i+1], n[i+2]); meet.push(l);
+  }
+  known.set(geo, f = {p, n, meet}); return f;
+}
 class Batch{
   constructor(){ this.p = []; this.n = []; this.c = []; this.o = []; this.s = []; this.sway = 0; this.grow = false; }
   add(geo, color, m){
-    const g = geo.index ? geo.toNonIndexed() : geo.clone();
-    if(m) g.applyMatrix4(m);
-    const p = g.attributes.position.array, n = g.attributes.normal.array, col = new THREE.Color(color);
-    // outline normals: average the distinct face normals that meet at a point, so corners stay closed
-    const at = new Map();
-    for(let i = 0; i < p.length; i += 3){
-      const k = `${p[i].toFixed(3)},${p[i+1].toFixed(3)},${p[i+2].toFixed(3)}`;
-      let l = at.get(k); if(!l) at.set(k, l = []);
-      if(!l.some(v => v[0]*n[i] + v[1]*n[i+1] + v[2]*n[i+2] > .98)) l.push([n[i], n[i+1], n[i+2]]);
+    const f = facets(geo), n = f.p.length, col = new THREE.Color(color), e = (m || IDENTITY).elements;
+    NM.getNormalMatrix(m || IDENTITY); const q = NM.elements;
+    const P = this.p, N = this.n, C = this.c, O = this.o, S = this.s, base = P.length;
+    let lo = Infinity, hi = -Infinity;
+    for(let i = 0; i < n; i += 3){
+      const x = f.p[i], y = f.p[i+1], z = f.p[i+2], Y = e[1]*x + e[5]*y + e[9]*z + e[13];
+      P.push(e[0]*x + e[4]*y + e[8]*z + e[12], Y, e[2]*x + e[6]*y + e[10]*z + e[14]); if(Y < lo) lo = Y; if(Y > hi) hi = Y;
+      let a = f.n[i], b = f.n[i+1], c = f.n[i+2], X = q[0]*a + q[3]*b + q[6]*c, V = q[1]*a + q[4]*b + q[7]*c, Z = q[2]*a + q[5]*b + q[8]*c, d = Math.hypot(X, V, Z) || 1;
+      N.push(X/d, V/d, Z/d); C.push(col.r, col.g, col.b);
+      // outline normal: the average of every face that meets at this point, so corners stay closed
+      let ox = 0, oy = 0, oz = 0; const l = f.meet[i/3];
+      for(let k = 0; k < l.length; k += 3){ a = l[k]; b = l[k+1]; c = l[k+2]; X = q[0]*a + q[3]*b + q[6]*c; V = q[1]*a + q[4]*b + q[7]*c; Z = q[2]*a + q[5]*b + q[8]*c; d = Math.hypot(X, V, Z) || 1; ox += X/d; oy += V/d; oz += Z/d; }
+      d = Math.hypot(ox, oy, oz) || 1; O.push(ox/d, oy/d, oz/d);
     }
-    let lo = Infinity, hi = -Infinity; if(this.grow) for(let i = 1; i < p.length; i += 3){ lo = Math.min(lo, p[i]); hi = Math.max(hi, p[i]); }
-    for(let i = 0; i < p.length; i += 3){
-      this.s.push(this.grow ? this.sway*(p[i+1] - lo)/(hi - lo || 1) : this.sway); // how far the wind moves it
-      const l = at.get(`${p[i].toFixed(3)},${p[i+1].toFixed(3)},${p[i+2].toFixed(3)}`);
-      let x = 0, y = 0, z = 0; for(const v of l){ x += v[0]; y += v[1]; z += v[2]; }
-      const d = Math.hypot(x, y, z) || 1;
-      this.p.push(p[i], p[i+1], p[i+2]); this.n.push(n[i], n[i+1], n[i+2]);
-      this.c.push(col.r, col.g, col.b); this.o.push(x/d, y/d, z/d);
-    }
+    for(let i = 0; i < n; i += 3) S.push(this.grow ? this.sway*(P[base + i + 1] - lo)/(hi - lo || 1) : this.sway); // how far the wind moves it
     return this;
   }
   build(mat, ink, {cast = true, receive = true} = {}){
@@ -131,7 +139,10 @@ function sign(text, w, h, {bg = "#fff", fg = "#18204a", edge = "#18204a", vertic
 }
 
 /* ====================================================================== */
-export function createTown({canvas, progress, reduce, urls, onScore, onSound = () => {}, onEnv = () => {}}){
+// hand the browser a frame, so the loading screen keeps moving while the town goes up
+const breathe = () => new Promise(r => requestAnimationFrame(() => setTimeout(r)));
+
+export async function createTown({canvas, progress, reduce, urls, onScore, onSound = () => {}, onEnv = () => {}}){
   const renderer = new THREE.WebGLRenderer({canvas, antialias:true, powerPreference:"high-performance"});
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();
@@ -139,6 +150,7 @@ export function createTown({canvas, progress, reduce, urls, onScore, onSound = (
   const camera = new THREE.PerspectiveCamera(35, 1, .5, 600);
   scene.add(camera);
 
+  await breathe();
   /* materials */
   const steps = new Uint8Array([70, 70, 70, 70, 70, 255, 255, 255]);
   const ramp = new THREE.DataTexture(steps, 8, 1, THREE.RedFormat); ramp.minFilter = ramp.magFilter = THREE.NearestFilter; ramp.needsUpdate = true;
@@ -176,11 +188,12 @@ export function createTown({canvas, progress, reduce, urls, onScore, onSound = (
 
   /* clouds */
   const cu = {cl:{value:new THREE.Color()}, cs:{value:new THREE.Color()}};
-  const tex = [
-    paintCloud(7, 768, 768, [[.5,.72,.17],[.36,.74,.13],[.66,.75,.13],[.52,.52,.16],[.42,.4,.12],[.6,.36,.12],[.5,.25,.09],[.24,.8,.08],[.79,.81,.08]]),
-    paintCloud(21, 1024, 512, [[.5,.62,.24],[.34,.68,.2],[.67,.68,.19],[.2,.76,.12],[.82,.76,.11],[.56,.42,.16]]),
-    paintCloud(40, 768, 288, [[.3,.66,.2],[.5,.6,.24],[.7,.68,.18],[.14,.75,.12],[.86,.76,.11]])
-  ];
+  const tex = [];
+  for(const args of [
+    [7, 768, 768, [[.5,.72,.17],[.36,.74,.13],[.66,.75,.13],[.52,.52,.16],[.42,.4,.12],[.6,.36,.12],[.5,.25,.09],[.24,.8,.08],[.79,.81,.08]]],
+    [21, 1024, 512, [[.5,.62,.24],[.34,.68,.2],[.67,.68,.19],[.2,.76,.12],[.82,.76,.11],[.56,.42,.16]]],
+    [40, 768, 288, [[.3,.66,.2],[.5,.6,.24],[.7,.68,.18],[.14,.75,.12],[.86,.76,.11]]]
+  ]){ await breathe(); tex.push(paintCloud(...args)); }
   const clouds = [];
   // [texture, x, y (underside), z, width, how much it drifts with the camera]
   [[0, 34, -8, -205, 104, .93], [0, -74, -14, -215, 78, .94], [1, -28, -6, -200, 96, .92], [1, 104, -4, -210, 100, .93], [2, 6, 58, -225, 58, .95],
@@ -196,6 +209,7 @@ export function createTown({canvas, progress, reduce, urls, onScore, onSound = (
     clouds.push({m, x, k:k - .38}); scene.add(m);
   });
 
+  await breathe();
   /* name in the sky: scrolls like text, but the town and the nearer clouds pass in front of it */
   const name = (() => {
     const c = document.createElement("canvas"), g = c.getContext("2d"); c.width = 2048; c.height = 1024;
@@ -209,6 +223,7 @@ export function createTown({canvas, progress, reduce, urls, onScore, onSound = (
     m.userData.ar = c.width/c.height; camera.add(m); return m;
   })();
 
+  await breathe();
   /* sea */
   const su = {sea:{value:new THREE.Color()}, glint:{value:new THREE.Color()}, fogc:{value:new THREE.Color()}, time:U.time};
   const sea = new THREE.Mesh(new THREE.PlaneGeometry(900, 330), new THREE.ShaderMaterial({
@@ -242,6 +257,7 @@ export function createTown({canvas, progress, reduce, urls, onScore, onSound = (
   };
   let lampAt = [];
 
+  await breathe();
   // ground
   box(G, 60, -.3, 4.6, 420, .3, 8.4, C.road);
   box(G, 60, -.3, -.6, 420, .42, 2, C.walk); box(T, 60, -.3, .5, 420, .44, .22, C.curb);
@@ -282,6 +298,7 @@ export function createTown({canvas, progress, reduce, urls, onScore, onSound = (
   // islands on the horizon
   [[-58, -205, 22, 6], [-30, -212, 14, 3.4], [2, -230, 30, 7]].forEach(([x, z, r, h]) => ball(G, x, -3, z, r, 0x5fa6b8, h/r, 1, .4));
 
+  await breathe();
   // houses across the track
   const roofs = [0x4a62b5, 0xc7573f, 0x3f7f86, 0x7d5f9c, 0x5a6b94], walls = [0xfff2d8, 0xe9f0fb, 0xffe0cf, 0xe3f1dd];
   for(let x = 20, i = 0; x < 168; x += 7.4 + R()*3, i++){
@@ -293,6 +310,7 @@ export function createTown({canvas, progress, reduce, urls, onScore, onSound = (
     const z2 = -30 - R()*5; box(T, x + 3, 0, z2, w, h + 2.6, d, walls[(i + 2) % 4]); roof(T, x + 3, h + 2.6, z2, w + .8, 2, d + 1, roofs[(i + 3) % 5], (i + 1) % 2); block(x + 3, z2, w, d, h + 3.6); winBack(x + 1.7, h, z2 - d/2, 1.1, 1.1); winBack(x + 4.3, h, z2 - d/2, 1.1, 1.1); win(x + 1.7, h + .4, z2 + d/2, 1.1, 1.1); win(x + 4.3, h + .4, z2 + d/2, 1.1, 1.1);
   }
 
+  await breathe();
   // power poles and sagging wires
   const wire = (a, b, sag, r = .022) => { const mid = a.clone().add(b).multiplyScalar(.5); mid.y -= sag; G.add(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(a, mid, b), 12, r, 4), C.dark); };
   const poles = [-38, -20.5, -4.5, 15.5, 32, 48, 64, 80, 96, 113];
@@ -308,6 +326,7 @@ export function createTown({canvas, progress, reduce, urls, onScore, onSound = (
     box(T, x, 5.6, z + .8, .1, .1, 1.7, C.metal); box(T, x, 5.42, z + 1.6, .34, .16, .8, C.white); lampAt.push([x, 5.3, z + 1.6, 3.4]);
   });
 
+  await breathe();
   // the crossing
   const CX = -1;
   box(G, CX, -.38, -6.6, 5, .5, 14.6, C.road); box(G, CX, .1, TRACK_Z, 5, .12, 3.4, 0x8b7f86);
@@ -345,6 +364,7 @@ export function createTown({canvas, progress, reduce, urls, onScore, onSound = (
   const bench = x => { box(T, x, .5, -1.1, 2.2, .12, .6, C.wood); box(T, x, .9, -1.4, 2.2, .4, .1, C.wood); [-.8, .8].forEach(o => box(T, x + o, 0, -1.1, .12, .5, .5, C.metal)); };
   bench(-26.5);
 
+  await breathe();
   /* ---------- six projects, six buildings ---------- */
   const F = -1.7; // shop fronts
   const awning = (x, y, w, c1, c2, n = 10, z = F) => { for(let i = 0; i < n; i++) box(T, x - w/2 + w*(i + .5)/n, y, z + .62, w/n, .1, 1.5, i % 2 ? c1 : c2, 0, .42); for(let i = 0; i < n; i++) box(G, x - w/2 + w*(i + .5)/n, y - .55, z + 1.3, w/n*.98, .32, .05, i % 2 ? c1 : c2); };
@@ -379,6 +399,7 @@ export function createTown({canvas, progress, reduce, urls, onScore, onSound = (
     pot(x + 3.7, F + .7, 1.1); pot(x - 3.9, F + .8); [-2.9, -1.7].forEach(o => { cyl(T, x + o, .1, F + 1.6, .24, .55, C.wood); });
     cyl(T, x - 2.3, .1, F + 1.7, .06, .9, C.dark); cyl(T, x - 2.3, 1, F + 1.7, .5, .07, C.white);
   }
+  await breathe();
   // 2: the restaurant
   { const x = SHOP_X[2], sand = 0xf6cf8d, teal = 0x1f8a8a;
     box(T, x, 0, F - 2.4, 9, 4.9, 4.8, sand); box(T, x, 4.9, F - 2.4, 9.4, .4, 5.2, teal);
@@ -410,6 +431,7 @@ export function createTown({canvas, progress, reduce, urls, onScore, onSound = (
     [[1.6, 0], [2.2, 0], [1.9, .52]].forEach(([o, y]) => box(T, x + o, .1 + y, F + 1.1, .55, .5, .6, C.wood));
     cyl(T, x - 4.6, 4.6, F - 3.5, .3, 3.6, C.metal);
   }
+  await breathe();
   // 4: the pharmacy
   { const x = SHOP_X[4], gn = 0x1fa36b;
     box(T, x, 0, F - 2.4, 8.4, 6.8, 4.8, C.white); box(T, x, 6.8, F - 2.4, 8.8, .35, 5.2, gn); box(T, x, 3.1, F + .1, 8.4, 1.05, .3, gn);
@@ -439,10 +461,12 @@ export function createTown({canvas, progress, reduce, urls, onScore, onSound = (
     awning(x + 2.7, 3, 2.8, C.yellow, C.white, 6);
   }
   [[24, 7.4], [40, 6.3], [56, 4.9], [72, 4.6], [88, 6.8], [104, 5.6]].forEach(([x, h], n) => [-2.8, 0, 2.8].forEach(o => winBack(x + o, h - 2.2, [-6.7, -6.5, -6.5, -6.9, -6.5, -6.5][n], 1.5, 1.1)));
+  await breathe();
   // between the buildings
   [32, 48, 64, 80, 96].forEach((x, i) => { tree(x + (i % 2 ? 1 : -1), -5.6, 1.25 + (i % 3)*.15); [i % 2 ? hydrangea : (a, b, s) => bush(a, b, s)][0](x + 1.2, -2.6, 1.1); for(let k = 0; k < 4; k++) flower(x - 1.6 + k*.5, -3.4 - (k % 2)*.5, 1.1 + (k % 3)*.3); });
 
   const globe = x => { const m = new THREE.Mesh(BALL, new THREE.MeshBasicMaterial({color:0xfff3cf})); m.position.set(x, 4.65, -1.4); m.scale.setScalar(.36); scene.add(m); };
+  await breathe();
   // the station
   { const x = STATION_X, z = -6.2;
     box(T, x, 0, z - .9, 27, 1, 5, C.concrete); box(G, x, 1, z - 2.9, 27, .02, .3, C.yellow); box(T, x, 1, z + 1.4, 27, .16, .2, C.curb);
@@ -463,8 +487,10 @@ export function createTown({canvas, progress, reduce, urls, onScore, onSound = (
     cyl(T, x - 9, 0, -1.4, .1, 4.4, C.dark); globe(x - 9); lampAt.push([x - 9, 4.6, -1.1, 4.6]);
   }
 
+  await breathe();
   scene.add(T.build(toon, ink)); scene.add(G.build(toon, null, {cast:false}));
 
+  await breathe();
   /* glass: sky by day, lit rooms by night, switching on one at a time */
   const paneMat = new THREE.ShaderMaterial({
     uniforms:{night:U.night, low:U.low, mid:U.mid},
@@ -587,6 +613,7 @@ export function createTown({canvas, progress, reduce, urls, onScore, onSound = (
     fish.forEach(f => { if(f.userData.y === null) f.userData.y = Math.max(surface(f.userData.x, f.userData.z), SEA) + .9; });
   }
 
+  await breathe();
   /* trains */
   function makeTrain(){
     const g = new THREE.Group(), b = new Batch(), ps = [], gn = 0x2c8a5c;
@@ -605,6 +632,7 @@ export function createTown({canvas, progress, reduce, urls, onScore, onSound = (
   const glowMat = new THREE.SpriteMaterial({map:glowTex, blending:THREE.AdditiveBlending, depthWrite:false, transparent:true, opacity:0, fog:false});
   const glows = new THREE.Group(); const addGlow = (x, y, z, s) => { const m = new THREE.Sprite(glowMat); m.position.set(x, y, z); m.scale.setScalar(s); glows.add(m); }; lampAt.forEach(l => addGlow(...l)); scene.add(glows);
 
+  await breathe();
   /* gulls */
   const gulls = []; {
     const wing = new THREE.BufferGeometry(); wing.setAttribute("position", new THREE.Float32BufferAttribute([0,.05,0, .75,.3,0, .7,.16,0, 0,.05,0, .7,.16,0, 0,-.09,0, .75,.3,0, 1.6,.02,0, .7,.16,0], 3));
@@ -641,6 +669,7 @@ export function createTown({canvas, progress, reduce, urls, onScore, onSound = (
   const ripple = new THREE.Mesh(new THREE.RingGeometry(.9, 1, 28), new THREE.MeshBasicMaterial({color:0xffffff, transparent:true, depthWrite:false})); ripple.rotation.x = -Math.PI/2; ripple.visible = false; scene.add(ripple);
 
 
+  await breathe();
   /* ---------- everyone else in town ---------- */
   function makePerson({skin = 0xffd9b8, hair = 0x3a2a3a, top = 0xffffff, legs:lc = C.navy, long = false, skirt = false, hat = 0, apron = 0, bag = 0}){
     const g = new THREE.Group(), b = new Batch(), limbs = [];
@@ -673,6 +702,7 @@ export function createTown({canvas, progress, reduce, urls, onScore, onSound = (
     [{hair:0xc9824a, top:0x2d6fe0, legs:0xffe0b0, hat:0xffe2ae}, 60.4, 116.6, null, .5, ["The water is lovely. Jump in!", "Airnya enak banget. Nyebur aja!"]],
     [{hair:0x8d93a8, top:C.navy, legs:0x4a5270, hat:0xffffff}, 248.6, -67.4, null, .2, ["You walked all this way? Good cat.", "Jalan sejauh ini? Kucing pinter."]]
   ].forEach(([look, x, z, y, ry, say], n) => { const p = makePerson(look); if(y === null) y = surface(x, z); p.g.position.set(x, y, z); solid.push([x, z, .5, .5, y + 4]); folk.push({...p, x, y, z, ry, say, tall:2.7, kind:"stand", o:n*1.3}); });
+  await breathe();
   // walking: back and forth between two points
   [
     [{hair:0x2b2440, top:0xffc928, legs:C.navy, bag:C.red}, 8, 60, 1.7, 1.7, ["School's out! Race you to the station.", "Udah pulang sekolah! Balapan ke stasiun yuk."]],
@@ -682,6 +712,7 @@ export function createTown({canvas, progress, reduce, urls, onScore, onSound = (
   { const p = makePerson({hair:0x3a2a3a, top:0x35b3a8, legs:0x4a5270, hat:0xffffff}), b = new Batch();
     [-.62, .62].forEach(o => b.add(new THREE.TorusGeometry(.4, .05, 8, 22), C.dark, M(0, .44, o, 0, Math.PI/2, 0))); box(b, 0, .72, 0, .08, .08, 1, C.red); box(b, 0, .5, -.2, .08, .5, .08, C.red); box(b, 0, .5, .5, .08, .85, .08, C.red); box(b, 0, 1.3, .46, .62, .06, .08, C.dark); box(b, 0, .98, .8, .46, .34, .36, C.wood);
     const bike = new THREE.Group(); bike.add(b.build(toon, ink)); p.g.add(bike); bike.position.y = -.42; p.g.position.y = .42; folk.push({...p, x:-50, y:.42, z:5.1, a:-50, b:148, dir:1, v:5.2, say:["Ding ding! Coming through.", "Kring kring! Numpang lewat."], tall:2.9, kind:"bike", o:0}); }
+  await breathe();
   // other cats: asleep, or on their own rounds
   [
     [{or:0x3b3d55, st:0x2a2c42, wh:0x565a78, collar:C.yellow}, "sleep", -28.8, -3.4, .05, ["Zzz...", "Zzz..."]],
@@ -741,6 +772,7 @@ export function createTown({canvas, progress, reduce, urls, onScore, onSound = (
     flyGeo.attributes.position.needsUpdate = true;
   }
 
+  await breathe();
   /* taiyaki for play mode */
   const fish = []; { const s = new THREE.Shape(); s.moveTo(.5, 0); s.quadraticCurveTo(.3, .36, -.1, .3); s.quadraticCurveTo(-.32, .24, -.42, .06); s.lineTo(-.7, .28); s.quadraticCurveTo(-.6, 0, -.7, -.28); s.lineTo(-.42, -.06); s.quadraticCurveTo(-.32, -.24, -.1, -.3); s.quadraticCurveTo(.3, -.36, .5, 0);
     const b = new Batch(); b.add(new THREE.ExtrudeGeometry(s, {depth:.14, bevelEnabled:true, bevelSize:.05, bevelThickness:.05, bevelSegments:2}), 0xd98a35, M(0, 0, -.07)); [-.13, .13].forEach(z => { ball(b, .24, .07, z, .045, 0x5a2c12); ball(b, -.05, 0, z, .09, 0xb96a22, 1.3); });
@@ -843,12 +875,12 @@ export function createTown({canvas, progress, reduce, urls, onScore, onSound = (
 
   /* ---------- the loop ---------- */
   const P = new THREE.Vector3(), L = new THREE.Vector3(), A = new THREE.Color(), B = new THREE.Color(), v3 = new THREE.Vector3();
-  let playT = 0, trainDue = false, tod = 0, catGoal = 0, snap = true, last = performance.now(), clock = 0;
+  let raf = 0, playT = 0, trainDue = false, tod = 0, catGoal = 0, snap = true, last = performance.now(), clock = 0;
   const mixRaw = (out, k, i, f) => { A.setHex(DAY[i][k], THREE.LinearSRGBColorSpace); B.setHex(DAY[i + 1][k], THREE.LinearSRGBColorSpace); out.copy(A).lerp(B, f); };
   const mixLit = (out, k, i, f) => { A.setHex(DAY[i][k]); B.setHex(DAY[i + 1][k]); out.copy(A).lerp(B, f); };
 
   function tick(now){
-    requestAnimationFrame(tick);
+    raf = requestAnimationFrame(tick);
     if(document.hidden) { last = now; return; }
     const dt = clamp((now - last)/1000, 0, .05); last = now; clock += dt; const t = reduce ? 8.6 : clock;
 
@@ -946,6 +978,12 @@ export function createTown({canvas, progress, reduce, urls, onScore, onSound = (
 
     renderer.render(scene, camera);
   }
-  requestAnimationFrame(tick);
-  return {play, cat:me, surface, solid};
+  /* Before anyone sees it: compile the shaders off the main thread, then send the town to the graphics card piece by piece. */
+  camera.position.copy(stops[0].p); camera.lookAt(stops[0].l);
+  await Promise.race([renderer.compileAsync(scene, camera), new Promise(r => setTimeout(r, 5000))]);
+  { const parts = scene.children.filter(o => o.visible && !o.isLight && !o.isCamera); parts.forEach(o => o.visible = false);
+    for(let n = 0; n < parts.length;){ const t0 = performance.now(); do parts[n++].visible = true, renderer.render(scene, camera); while(n < parts.length && performance.now() - t0 < 7); await breathe(); } }
+  // the page decides when to draw: the loading train needs the graphics card to itself
+  const run = on => { cancelAnimationFrame(raf); if(on){ last = performance.now(); raf = requestAnimationFrame(tick); } };
+  return {run, play, cat:me, surface, solid};
 }

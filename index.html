@@ -6,17 +6,32 @@
 <title>Hilmy Hafizh · Website Developer</title>
 <meta name="description" content="Hilmy Hafizh, website developer. Recent work and contact.">
 <meta name="theme-color" content="#1766d6">
+<script>/* the crossing only closes when scripts can open it again */
+document.documentElement.classList.add("loading");setTimeout(()=>document.documentElement.classList.remove("loading"),20000)</script>
+<link rel="modulepreload" href="assets/js/town.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js">
 <link rel="preload" href="assets/fonts/dela-gothic-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
 <link rel="stylesheet" href="assets/css/site.css">
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
 </head>
 <body>
+<div class="loader" id="loader" role="status">
+  <div class="l-scene" aria-hidden="true">
+    <div class="l-rail"></div>
+    <svg class="l-train" viewBox="0 0 730 120" aria-hidden="true"><g stroke="#18204a" stroke-width="3.500" stroke-linejoin="round"><rect x="90" y="3" width="130" height="12" fill="#8d9ab8"/><rect x="4" y="13" width="352" height="54" rx="6" fill="#fff0cf"/><path d="M4 67h352v34H4z" fill="#2c8a5c"/><rect x="34" y="26" width="44" height="34" rx="3" fill="#bfe6fb"/><path d="M44 60 60 26h10L54 60Z" fill="#fff" opacity=".7"/><rect x="96" y="26" width="44" height="34" rx="3" fill="#bfe6fb"/><path d="M106 60 122 26h10L116 60Z" fill="#fff" opacity=".7"/><rect x="158" y="26" width="44" height="34" rx="3" fill="#bfe6fb"/><path d="M168 60 184 26h10L178 60Z" fill="#fff" opacity=".7"/><rect x="220" y="26" width="44" height="34" rx="3" fill="#bfe6fb"/><path d="M230 60 246 26h10L240 60Z" fill="#fff" opacity=".7"/><rect x="282" y="26" width="44" height="34" rx="3" fill="#bfe6fb"/><path d="M292 60 308 26h10L302 60Z" fill="#fff" opacity=".7"/><g fill="#343b63"><circle cx="60" cy="106" r="11"/><circle cx="100" cy="106" r="11"/><circle cx="260" cy="106" r="11"/><circle cx="300" cy="106" r="11"/></g><rect x="456" y="3" width="130" height="12" fill="#8d9ab8"/><rect x="370" y="13" width="352" height="54" rx="6" fill="#fff0cf"/><path d="M370 67h352v34H370z" fill="#2c8a5c"/><rect x="400" y="26" width="44" height="34" rx="3" fill="#bfe6fb"/><path d="M410 60 426 26h10L420 60Z" fill="#fff" opacity=".7"/><rect x="462" y="26" width="44" height="34" rx="3" fill="#bfe6fb"/><path d="M472 60 488 26h10L482 60Z" fill="#fff" opacity=".7"/><rect x="524" y="26" width="44" height="34" rx="3" fill="#bfe6fb"/><path d="M534 60 550 26h10L544 60Z" fill="#fff" opacity=".7"/><rect x="586" y="26" width="44" height="34" rx="3" fill="#bfe6fb"/><path d="M596 60 612 26h10L606 60Z" fill="#fff" opacity=".7"/><rect x="648" y="26" width="44" height="34" rx="3" fill="#bfe6fb"/><path d="M658 60 674 26h10L668 60Z" fill="#fff" opacity=".7"/><g fill="#343b63"><circle cx="426" cy="106" r="11"/><circle cx="466" cy="106" r="11"/><circle cx="626" cy="106" r="11"/><circle cx="666" cy="106" r="11"/></g></g></svg>
+    <div class="l-ground"></div>
+    <div class="l-post">
+      <svg viewBox="0 0 140 330"><g stroke="#18204a" stroke-width="4" stroke-linejoin="round"><path d="M62 60h16v270H62z" fill="#ffc928"/><path d="M62 170h16v32H62zM62 234h16v32H62zM62 298h16v32H62z" fill="#343b63"/><path d="m14 22 9-14 103 66-9 14Z" fill="#ffc928"/><path d="m126 22-9-14L14 74l9 14Z" fill="#ffc928"/><rect x="10" y="108" width="120" height="42" rx="6" fill="#343b63"/><circle cx="38" cy="129" r="13" fill="#7a1f1a"/><circle cx="102" cy="129" r="13" fill="#7a1f1a"/></g></svg>
+      <i class="l-lamp"></i><i class="l-lamp b"></i>
+      <svg class="l-arm" viewBox="-3 -3 606 22"><g stroke="#18204a" stroke-width="3"><path d="M0 0h50v16h-50z" fill="#ffc928"/><path d="M50 0h50v16h-50z" fill="#343b63"/><path d="M100 0h50v16h-50z" fill="#ffc928"/><path d="M150 0h50v16h-50z" fill="#343b63"/><path d="M200 0h50v16h-50z" fill="#ffc928"/><path d="M250 0h50v16h-50z" fill="#343b63"/><path d="M300 0h50v16h-50z" fill="#ffc928"/><path d="M350 0h50v16h-50z" fill="#343b63"/><path d="M400 0h50v16h-50z" fill="#ffc928"/><path d="M450 0h50v16h-50z" fill="#343b63"/><path d="M500 0h50v16h-50z" fill="#ffc928"/><path d="M550 0h50v16h-50z" fill="#343b63"/></g></svg>
+    </div>
+  </div>
+  <p class="sub big" id="loaderText">Opening the town</p>
+</div>
 <canvas class="world" id="world" aria-hidden="true"></canvas>
 
 <header class="nav" id="nav">
-  <div class="chip"><a class="mark" href="#top" aria-label="Hilmy Hafizh, home">HH</a>
-    <nav class="links" aria-label="Primary" style="height:100%"><ul>
+  <div class="chip links"><nav aria-label="Primary" style="height:100%"><ul>
       <li><a href="#about" data-i18n="nav.about">About</a></li>
       <li><a href="#work" data-i18n="nav.work">Work</a></li>
       <li><a href="#contact" data-i18n="nav.contact">Contact</a></li>
@@ -77,6 +92,6 @@
 </div>
 
 <script src="https://unpkg.com/lenis@1.1.13/dist/lenis.min.js" defer></script>
-<script type="module" src="assets/js/site.js"></script>
+<script type="module" src="assets/js/site.js" onerror="document.documentElement.classList.remove('loading')"></script>
 </body>
 </html>

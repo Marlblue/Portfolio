@@ -21,7 +21,8 @@
 html{-webkit-text-size-adjust:100%;scrollbar-color:var(--ink) #bfe4fb}
 html.lenis,html.lenis body{height:auto}
 .lenis.lenis-smooth{scroll-behavior:auto!important}
-.lenis.lenis-stopped{overflow:hidden}
+/* not while loading: hiding the scrollbar there makes the page jump left when it comes back */
+.lenis.lenis-stopped:not(.loading){overflow:hidden}
 body{margin:0;background:linear-gradient(#1766d6,#55b0f3 60%,#cdf0ff) fixed;color:var(--ink);font:500 1.0625rem/1.6 var(--body);-webkit-font-smoothing:antialiased;overflow-x:hidden}
 ::selection{background:var(--sun);color:var(--ink)}
 a{color:inherit;text-underline-offset:.22em;text-decoration-thickness:2px}
@@ -40,17 +41,36 @@ main a,main button{pointer-events:auto}
 .sub{color:#fff;-webkit-text-stroke:.2em var(--ink);paint-order:stroke fill;stroke-linejoin:round}
 .sub.big{-webkit-text-stroke-width:.13em}
 
+/* loading: wait at the crossing. Only transform and opacity move, so it keeps running while the town is being built. */
+.loader{display:none;position:fixed;inset:0;z-index:50;overflow:hidden;background:linear-gradient(#1766d6,#55b0f3 62%,#cdf0ff)}
+.loading .loader{display:block}
+.loader p{position:absolute;left:0;right:0;top:20vh;text-align:center;font:400 clamp(1.7rem,4.6vw,4rem)/1.1 var(--display)}
+.l-scene{position:absolute;inset:0}
+.l-ground{position:absolute;inset:auto 0 0;height:20vh;background:#737b98;border-top:4px solid var(--ink)}
+.l-rail{position:absolute;left:0;right:0;bottom:21.5vh;height:8px;background:#dfe6f5;border:3px solid var(--ink);border-inline:0}
+.l-train{position:absolute;left:0;bottom:22vh;height:clamp(110px,22vh,210px);will-change:transform;transform:translateX(-100%)}
+.loader.pass .l-train{animation:l-train 2s linear forwards}
+@keyframes l-train{from{transform:translateX(-100%)}to{transform:translateX(100vw)}}
+.l-post{position:absolute;right:max(6vw,1rem);bottom:9vh;width:clamp(96px,17vh,150px);aspect-ratio:140/330}
+.l-post>svg:first-child{width:100%}
+.l-lamp{position:absolute;left:27.1%;top:39.1%;width:19%;aspect-ratio:1;margin:-9.5% 0 0 -9.5%;border-radius:50%;background:#ff3b2a;animation:l-lamp .84s steps(1) infinite}
+.l-lamp.b{left:72.9%;animation-delay:-.42s}
+@keyframes l-lamp{50%{opacity:0}}
+.l-arm{position:absolute;right:50%;bottom:26%;width:max(78vw,440px);transform-origin:99.5% 50%;transition:transform .75s cubic-bezier(.5,0,.2,1)}
+.loader.open .l-arm{transform:rotate(78deg)}
+.loader.open .l-lamp{animation:none;opacity:0}
+.loader.open{opacity:0;transition:opacity .5s ease .55s}
+
 /* nav */
 .nav{position:fixed;inset:0 0 auto;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:.75rem;padding:1rem var(--pad);pointer-events:none}
 .nav>*{pointer-events:auto}
 .chip{display:flex;align-items:center;background:var(--paper);border:var(--line);border-radius:12px;height:46px;overflow:hidden}
-.mark{font:400 1.15rem/1 var(--display);text-decoration:none;padding:0 .9rem}
 .chip ul{display:flex;list-style:none;margin:0;padding:0;height:100%}
 .chip li{height:100%}
-.chip ul a,.chip button,.chip>a:not(.mark){display:flex;align-items:center;gap:.5rem;height:100%;padding:0 1rem;font-weight:700;font-size:.98rem;text-decoration:none;transition:background .25s,color .25s}
+.chip ul a,.chip button,.chip>a{display:flex;align-items:center;gap:.5rem;height:100%;padding:0 1rem;font-weight:700;font-size:.98rem;text-decoration:none;transition:background .25s,color .25s}
 .chip a:hover,.chip button:hover{background:var(--sun)}
 .chip :focus-visible{outline-offset:-5px;outline-color:var(--sky);box-shadow:none}
-.nav-right{display:flex;gap:.6rem}
+.nav-right{display:flex;gap:.6rem;margin-left:auto}
 .lang button{padding:0 .7rem}
 .lang button[aria-pressed=true]{background:var(--ink);color:#fff}
 

@@ -20,6 +20,15 @@
         ],
         "createdAt": "2026-12-23T03:19:58.149Z",
         "reason": "Claude: detector does not parse the clamp() font shorthands in site.css; real desktop sizes are about 76px h2, 33px h3, 17px body"
+      },
+      {
+        "rule": "marquee",
+        "value": "*",
+        "files": [
+          "index.html"
+        ],
+        "createdAt": "2026-12-23T03:42:30.779Z",
+        "reason": "Claude: the match is the l-train loop on the loading screen, a decorative aria-hidden train with no content in it, removed once the town is ready and stopped under prefers-reduced-motion"
       }
     ]
   }
