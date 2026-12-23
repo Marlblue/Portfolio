@@ -8,6 +8,7 @@ A single static page set in a small cel-shaded seaside town. Scrolling walks thr
 - `assets/css/site.css`: page styles
 - `assets/js/site.js`: scrolling, play mode controls
 - `assets/js/rides.js`: play mode extras: vehicles, traffic, things to knock over, deliveries
+- `assets/js/courier.js`: the delivery round: parcels, shop shutters, confetti and the fireworks at the end
 - `assets/js/city.js`: the road network, downtown, and the rooms behind the doors
 - `assets/js/map.js`: the corner map, the full map and its route line
 - `assets/js/sound.js`: all sound, synthesised, off by default

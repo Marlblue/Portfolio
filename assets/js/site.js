@@ -1,12 +1,13 @@
 /* Page behaviour: scrolling, and handing the scroll position to the town. */
 const WIN = "All 20 found. The cat is very full.";
-const TOUCH = "Drag to walk, further to run. Tap the map to pick a place. Follow the yellow light for a delivery.";
+const TOUCH = "Drag to walk, further to run. Six parcels, six shops: follow the yellow light.";
 /* what play mode calls out */
 const SHOUT = {
   hit:"Ouch!", train:"Mind the train!", wet:"Splash!", sorry:"Sorry!", start:"Delivery! Follow the light", late:"Too late!", arrived:"You made it!",
+  parcel:v => `Delivered! ${v} of 6`, end:"All delivered!",
   paid:v => `Delivered! +¥${v}`, air:v => `Big air! ${v.toFixed(1)} s`
 };
-const PLACE = {gate:"The red gate", light:"The lighthouse", pier:"The pier", tower:"Hikari Tower", park:"The park", wheel:"The big wheel", base:"Start a delivery"};
+const PLACE = {gate:"The red gate", light:"The lighthouse", pier:"The pier", tower:"Hikari Tower", park:"The park", wheel:"The big wheel", base:"Timed deliveries", station:"the station"};
 const SHOPS = [...document.querySelectorAll(".project h3")].map(h => h.textContent);
 const VERB = {riding:"Get off", foot:"Ride", enter:"Go in", exit:"Go out"};
 let toastT, tipT;
@@ -17,6 +18,7 @@ function say(kind, v){
 }
 function showJob(job){
   const el = document.getElementById("job"), key = job.to.key, left = Math.ceil(job.left); el.hidden = false; el.classList.toggle("late", job.on && left <= 6);
+  if(job.stage !== "bonus"){ const a = `${job.count} / 6`, b = job.stage === "home" ? "All delivered! Go to the station" : `Deliver to ${SHOPS[key]}`; el.classList.remove("late"); if(el.children[0].textContent !== a) el.children[0].textContent = a; if(el.children[1].textContent !== b) el.children[1].textContent = b; return; }
   const a = job.on ? `${left} s` : `¥${job.cash}`, b = (typeof key === "number" ? SHOPS[key] : PLACE[key]) + (job.on && job.cash ? `  ¥${job.cash}` : "");
   if(el.children[0].textContent !== a) el.children[0].textContent = a; if(el.children[1].textContent !== b) el.children[1].textContent = b;
 }

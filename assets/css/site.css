@@ -137,7 +137,7 @@ footer a:hover{background:var(--sun);color:var(--ink)}
 .hud{gap:.6rem}
 .hud-right{margin-left:auto}
 .job{padding:0 1rem;gap:.7rem;font-weight:700;min-width:0}
-.job b{font-weight:900;font-variant-numeric:tabular-nums}
+.job b{flex:none;white-space:nowrap;font-weight:900;font-variant-numeric:tabular-nums}
 .job span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .job.late b{color:#c42a1c}
 .job[hidden],.ride[hidden]{display:none}
@@ -158,6 +158,7 @@ footer a:hover{background:var(--sun);color:var(--ink)}
 .atlas-key li{display:flex;align-items:center;gap:.45rem}
 .atlas-key i{width:14px;height:14px;border:2px solid var(--ink);border-radius:50%}
 .toast{position:absolute;left:0;right:0;top:22vh;margin:0;text-align:center;font:400 clamp(1.6rem,4vw,3.2rem)/1.1 var(--display);color:#fff;-webkit-text-stroke:.22em var(--ink);paint-order:stroke fill;opacity:0;transform:translateY(12px);transition:opacity .2s,transform .2s}
+:root:has(.toast.on) .talk{opacity:0}
 .toast.on{opacity:1;transform:none}
 .ride{position:absolute;left:50%;bottom:7.5rem;transform:translateX(-50%);pointer-events:auto}
 .ride:hover,.ride:active{transform:translateX(-50%)}

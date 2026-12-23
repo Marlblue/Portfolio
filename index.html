@@ -10,6 +10,7 @@
 document.documentElement.classList.add("loading");setTimeout(()=>document.documentElement.classList.remove("loading"),20000)</script>
 <link rel="modulepreload" href="assets/js/town.js">
 <link rel="modulepreload" href="assets/js/rides.js">
+<link rel="modulepreload" href="assets/js/courier.js">
 <link rel="modulepreload" href="assets/js/city.js">
 <link rel="modulepreload" href="assets/js/map.js">
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js">
@@ -95,7 +96,7 @@ document.documentElement.classList.add("loading");setTimeout(()=>document.docume
   <p class="toast" id="toast" role="status"></p>
   <button class="btn go ride" id="ride" type="button" hidden><span>Ride</span><kbd>E</kbd></button>
   <button class="btn jump" id="jump" type="button">Jump</button>
-  <p class="tip" id="tip">Arrow keys or WASD to walk, Shift to run, Space to jump, E to ride or go indoors, M for the map. Follow the yellow light to start a delivery, or go anywhere and find 20 taiyaki.</p>
+  <p class="tip" id="tip">Arrow keys or WASD to walk, Shift to run, Space to jump, E to ride or go indoors, M for the map. Six parcels, six shops: follow the yellow light.</p>
   <div class="atlas" id="atlas" role="dialog" aria-modal="true" aria-labelledby="atlasTitle" hidden>
     <canvas id="atlasMap"></canvas>
     <p class="atlas-title sub" id="atlasTitle">Choose where to go</p>

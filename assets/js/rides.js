@@ -11,7 +11,7 @@ export const RIDES = {
 };
 
 export function createRides(kit){
-  const {THREE, scene, toon, ink, Batch, box, cyl, ball, M, CYL, CONE, C, SEA, solid, surface, me, folk, shops, reduce, sound, spray, say, knockCat, clamp, lerp, shore} = kit;
+  const {THREE, scene, toon, ink, Batch, box, cyl, ball, M, CYL, CONE, C, SEA, solid, surface, me, folk, shops, reduce, courier, onDeliver, onFinish, sound, spray, say, knockCat, clamp, lerp, shore} = kit;
   const ease = (rate, dt) => 1 - Math.exp(-dt*rate), away = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
   const WHEEL = new THREE.TorusGeometry(1, .28, 8, 18);
   const near = (o, d) => Math.abs(o.x - me.x) < d && Math.abs(o.z - me.z) < d;
@@ -225,15 +225,23 @@ export function createRides(kit){
   /* ---------- the delivery round ---------- */
   const ringMat = new THREE.MeshBasicMaterial({color:0xffc928, transparent:true, opacity:.9, side:THREE.DoubleSide, depthWrite:false, fog:false}), beamMat = new THREE.ShaderMaterial({transparent:true, depthWrite:false, side:THREE.DoubleSide, vertexShader:"varying float h; void main(){ h = position.y + .5; gl_Position = projectionMatrix*modelViewMatrix*vec4(position, 1.); }", fragmentShader:"varying float h; void main(){ gl_FragColor = vec4(1., .82, .2, .42*pow(1. - h, 1.6)); }"});
   const mark = new THREE.Group(), hoop = new THREE.Mesh(new THREE.TorusGeometry(2.2, .1, 6, 36), ringMat), beam = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.1, 1, 28, 1, true), beamMat); hoop.rotation.x = Math.PI/2; hoop.position.y = .25; beam.scale.y = 22; beam.position.y = 11; mark.add(hoop, beam); scene.add(mark);
-  const BASE = {x:3, z:.2, key:"base"}, FAR = [{x:-84, z:74, key:"gate"}, {x:247, z:-66, key:"light"}, {x:-112, z:-17, key:"pier"}, {x:375, z:-6, key:"tower"}, {x:324, z:80, key:"park"}, {x:435, z:74, key:"wheel"}];
-  const job = {on:false, left:0, streak:0, cash:0, to:BASE, last:null};
+  const BASE = {x:3, z:.2, key:"base"}, STATION = {x:128, z:1.4, key:"station"}, FAR = [{x:-84, z:74, key:"gate"}, {x:247, z:-66, key:"light"}, {x:-112, z:-17, key:"pier"}, {x:375, z:-6, key:"tower"}, {x:324, z:80, key:"park"}, {x:435, z:74, key:"wheel"}];
+  /* first the round: six parcels for six shops, no clock. Then the station. After that, timed errands all over the island. */
+  const job = {stage:"round", count:0, on:false, left:0, streak:0, cash:0, to:BASE, last:null};
   const setMark = p => { job.to = p; mark.position.set(p.x, surface(p.x, p.z), p.z); };
   function next(){
     const far = job.streak % 4 === 3, pool = (far ? FAR : shops).filter(p => p !== job.last), p = pool[Math.floor(Math.random()*pool.length)]; const d = Math.hypot(p.x - me.x, p.z - me.z);
     job.on = true; job.pay = Math.round(300 + d*8); job.left = Math.max(14, 11 + d/(8.5 + Math.min(4, job.streak*.4))); job.last = p; setMark(p);
   }
+  const aim = () => { const i = courier.shops.findIndex(s => !s.done); setMark(i < 0 ? STATION : {x:courier.shops[i].door, z:.5, key:i}); };
   function errands(dt, t){
-    hoop.scale.setScalar(1 + Math.sin(t*4)*.05); if(job.on){ job.left -= dt; if(job.left <= 0){ job.on = false; job.streak = 0; job.last = null; setMark(BASE); say("late"); sound("late"); } }
+    hoop.scale.setScalar(1 + Math.sin(t*4)*.05); if(me.down || me.inside) { if(job.stage !== "bonus") return; }
+    if(job.stage === "round"){
+      const i = courier.shops.findIndex(s => !s.done && Math.hypot(me.x - s.door, me.z - .5) < 2.7 && me.y < 2.5); if(i < 0) return;
+      courier.deliver(i, {x:me.x, y:me.y, z:me.z}); if(++job.count === shops.length) job.stage = "home"; aim(); sound("fish"); onDeliver(job.count); return;
+    }
+    if(job.stage === "home"){ if(Math.hypot(me.x - STATION.x, me.z - STATION.z) < 3.2 && me.y < 2.5){ job.stage = "bonus"; if(ride) leave(); setMark(BASE); onFinish(); } return; }
+    if(job.on){ job.left -= dt; if(job.left <= 0){ job.on = false; job.streak = 0; job.last = null; setMark(BASE); say("late"); sound("late"); } }
     if(!me.down && !me.inside && Math.hypot(me.x - job.to.x, me.z - job.to.z) < 2.9 && Math.abs(me.y - mark.position.y) < 2.5){ if(job.on){ job.cash += job.pay; job.streak++; say("paid", job.pay); } else say("start"); sound("fish"); next(); }
   }
 
@@ -247,7 +255,7 @@ export function createRides(kit){
     show(on){
       all(on); beacon.visible = false; chart.reset(); ride = me.ride = close = null; shake = 0;
       if(!on){ folk.forEach(f => { if(f.fall){ f.fall = null; f.g.rotation.set(0, f.turn || 0, 0); if(f.solid) f.solid[4] = f.y + 4; } }); return; }
-      rides.forEach(v => { reset(v); pose(v, 0, .016); }); things.forEach(rest); cars.forEach(c => { Object.assign(c, {s:c.start, v:c.max, stun:0, wait:0, rock:0, slip:0}); place(c); }); Object.assign(job, {on:false, streak:0, cash:0, last:null}); setMark(BASE);
+      rides.forEach(v => { reset(v); pose(v, 0, .016); }); things.forEach(rest); cars.forEach(c => { Object.assign(c, {s:c.start, v:c.max, stun:0, wait:0, rock:0, slip:0}); place(c); }); Object.assign(job, {stage:"round", count:0, on:false, streak:0, cash:0, last:null}); aim();
     },
     /* gas and turn come from the same stick or keys that walk the cat */
     update(dt, t, gas, turn, drift, fish){
