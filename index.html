@@ -98,7 +98,7 @@ document.documentElement.classList.add("loading");setTimeout(()=>document.docume
 <div class="meow" id="meow" aria-hidden="true">Nyaa!</div>
 <div class="meow talk" id="talk" role="status"></div>
 
-<div class="play" id="play" tabindex="-1" role="dialog" aria-modal="true" aria-label="Play as the cat" aria-describedby="tip">
+<div class="play" id="play" tabindex="-1" role="dialog" aria-modal="true" aria-label="Play as the cat" aria-describedby="how">
   <div class="hud"><div class="chip score"><svg width="26" height="18" viewBox="0 0 30 20" aria-hidden="true"><path d="M20 10 28 3v14ZM2 10c4-9 15-9 19 0-4 9-15 9-19 0Z" fill="#e59a3c" stroke="#18204a" stroke-width="2" stroke-linejoin="round"/><circle cx="8" cy="8.500" r="1.500" fill="#18204a"/></svg><span class="vh">Taiyaki found: </span><span aria-live="polite" id="score">0 / 20</span></div>
   <div class="chip job" id="job" hidden><b></b><span aria-live="polite"></span></div>
   <div class="hud-right"><div class="chip"><button class="sound" type="button" aria-pressed="false" aria-label="Sound"><svg width="22" height="20" viewBox="0 0 26 24" aria-hidden="true"><path d="M3 9v6h4l6 5V4L7 9Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path class="waves" d="M17 8.5a5 5 0 0 1 0 7M20 5.500a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"/><path class="mute" d="m17 9 6 6m0-6-6 6" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"/></svg></button></div><button class="btn" type="button" id="playClose">Exit</button></div></div>
@@ -110,7 +110,9 @@ document.documentElement.classList.add("loading");setTimeout(()=>document.docume
   <p class="toast" id="toast" role="status"></p>
   <button class="btn go ride" id="ride" type="button" hidden><span>Ride</span><kbd>E</kbd></button>
   <button class="btn jump" id="jump" type="button">Jump</button>
-  <p class="tip" id="tip">Arrow keys or WASD to walk, Shift to run, Space to jump, E to ride or go indoors, M for the map. Six parcels, six shops: follow the yellow light.</p>
+  <div class="point" id="point" aria-hidden="true" hidden><svg viewBox="0 0 24 24"><path d="M12 2.500 20.500 20 12 15.800 3.500 20Z"/></svg></div>
+  <p class="tip" id="tip" role="status" hidden></p>
+  <p class="vh" id="how">Arrow keys or WASD to walk, Shift to run, Space to jump, E to ride or go indoors, M for the map. Follow the yellow light.</p>
   <div class="bye" id="bye" role="dialog" aria-labelledby="byeTitle" hidden>
     <p class="sub big" id="byeTitle">Let’s talk.</p>
     <div><a class="btn go" id="byeMail" href="mailto:hilmyhafizh938@gmail.com">Email me</a><button class="btn" type="button" id="byeStay">Keep playing</button></div>
@@ -129,9 +131,16 @@ document.documentElement.classList.add("loading");setTimeout(()=>document.docume
     </div>
   </div>
   <div class="atlas" id="atlas" role="dialog" aria-modal="true" aria-labelledby="atlasTitle" hidden>
-    <canvas id="atlasMap"></canvas>
-    <p class="atlas-title sub" id="atlasTitle">Choose where to go</p>
-    <ul class="atlas-key"><li><i style="background:#e2452f"></i><span>My projects</span></li><li><i style="background:#ffc928"></i><span>Delivery</span></li><li><i style="background:#fff"></i><span>Vehicles</span></li><li><i style="background:#f29a3a"></i>Taiyaki</li></ul>
+    <div class="atlas-side">
+      <p class="atlas-title sub" id="atlasTitle">Choose where to go</p>
+      <div class="atlas-list">
+        <p id="atlasMine">My projects</p>
+        <ul id="atlasShops" aria-labelledby="atlasMine"></ul>
+        <p id="atlasMore">Around the island</p>
+        <ul id="atlasPlaces" aria-labelledby="atlasMore"></ul>
+      </div>
+    </div>
+    <div class="atlas-map"><canvas id="atlasMap" aria-hidden="true"></canvas><ul class="atlas-key" aria-hidden="true"><li><i class="you"></i>You</li><li><i style="background:#ffc928"></i>Next</li><li><i style="background:#fff"></i>Vehicles</li><li><i style="background:#f29a3a"></i>Taiyaki</li></ul></div>
     <div class="atlas-zoom"><button class="btn" type="button" id="zoomIn" aria-label="Zoom in">+</button><button class="btn" type="button" id="zoomOut" aria-label="Zoom out">&minus;</button></div>
     <button class="btn atlas-close" type="button" id="atlasClose"><span>Close</span><kbd>M</kbd></button>
   </div>

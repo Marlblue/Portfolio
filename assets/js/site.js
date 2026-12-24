@@ -1,6 +1,5 @@
 /* Page behaviour: scrolling, and handing the scroll position to the town. */
-const WIN = "All 20 found. The cat is very full.";
-const TOUCH = "Stick to walk, push it to the edge to run. Drag anywhere else to look around. Follow the yellow light.";
+import { PLACES } from "./places.js";
 /* a short buzz, where the phone can */
 const BUZZ = { hit: 60, train: 120, parcel: [30, 40, 60], end: [40, 60, 40, 60, 120], paid: 40, wet: 30 };
 /* what play mode calls out */
@@ -17,22 +16,10 @@ const SHOUT = {
   paid: (v) => `Delivered! +¥${v}`,
   air: (v) => `Big air! ${v.toFixed(1)} s`,
 };
-const PLACE = {
-  gate: "The red gate",
-  light: "The lighthouse",
-  pier: "The pier",
-  tower: "Hikari Tower",
-  park: "The park",
-  wheel: "The big wheel",
-  base: "Timed deliveries",
-  station: "The station",
-};
+const PLACE = { base: "Timed deliveries", ...Object.fromEntries(PLACES.map((p) => [p.key, p.name])) };
 const SHOPS = [...document.querySelectorAll(".project h3")].map((h) => h.textContent);
 const VERB = { riding: "Get off", foot: "Ride", enter: "Go in", exit: "Go out" };
-let toastT,
-  tipT,
-  endT,
-  drifted = false;
+let toastT, endT;
 /* the round is over: clear the screen for the fireworks, then ask the question the whole town leads up to */
 function ending(on) {
   const root = document.documentElement,
@@ -55,16 +42,6 @@ function say(kind, v) {
     const on = kind === "riding";
     ride.firstElementChild.textContent = VERB[kind];
     jump.textContent = on ? "Drift" : "Jump";
-    if (on && !drifted) {
-      drifted = true;
-      const tip = document.getElementById("tip");
-      tip.textContent = matchMedia("(pointer: coarse)").matches
-        ? "Hold Drift in a corner, then let go for a boost."
-        : "Hold Space in a corner to drift, then let go for a boost.";
-      tip.hidden = false;
-      clearTimeout(tipT);
-      tipT = setTimeout(() => (tip.hidden = true), 6000);
-    }
     return;
   }
   if (kind === "end") ending(true);
@@ -258,16 +235,7 @@ try {
     onSay: say,
     onJob: showJob,
     onLoad: (v) => (packed = v),
-    onScore: (n, total) => {
-      document.getElementById("score").textContent = `${n} / ${total}`;
-      const tip = document.getElementById("tip");
-      if (n === 1) tip.hidden = true;
-      if (n === total) {
-        clearTimeout(tipT);
-        tip.textContent = WIN;
-        tip.hidden = false;
-      }
-    },
+    onScore: (n, total) => (document.getElementById("score").textContent = `${n} / ${total}`),
   });
   document.documentElement.classList.add("ready");
   measure();
@@ -294,8 +262,6 @@ if (town) {
     stage = document.getElementById("play");
   const root = document.documentElement,
     main = document.getElementById("main");
-  const tip = document.getElementById("tip"),
-    keysTip = tip.textContent;
   let visit = 0;
   const pack = document.getElementById("pack"),
     boxes = [...pack.querySelectorAll(".p-box")],
@@ -315,7 +281,6 @@ if (town) {
     root.style.overflow = "hidden";
     main.inert = true;
     lenis?.stop();
-    tip.hidden = true;
     if (!history.state?.play) history.pushState({ play: true }, ""); // so the phone's Back button leaves the game, not the site
     if (town.ready) {
       // been here before: a short cut to dark
@@ -330,10 +295,6 @@ if (town) {
       fade.classList.remove("on");
     } else if (!(await load(here))) return;
     stage.focus();
-    tip.textContent = coarse ? TOUCH : keysTip;
-    tip.hidden = false;
-    clearTimeout(tipT);
-    tipT = setTimeout(() => (tip.hidden = true), 11000);
   };
   /* The first time, the rest of the town has to be built. Meanwhile the cat loads up: each parcel on its back is a sixth of the work. */
   async function load(here) {
@@ -402,12 +363,11 @@ if (town) {
       if (!root.classList.contains("loading")) town.build().catch(() => {});
     }),
   );
-  document.getElementById("world").addEventListener("pointerdown", () => {
-    if (coarse && root.classList.contains("playing") && tip.textContent === TOUCH)
-      setTimeout(() => {
-        if (tip.textContent === TOUCH) tip.hidden = true;
-      }, 2500);
-  }); // read it, tried it, gone
+  // a button used by mouse or thumb hands focus back, so the next Space jumps instead of pressing it again
+  stage.addEventListener("click", (e) => {
+    if (e.detail && e.target.closest("button, a") && !e.target.closest(".atlas, .bye"))
+      stage.focus({ preventScroll: true });
+  });
   document.getElementById("playHero").addEventListener("click", start);
   open.addEventListener("click", start);
   close.addEventListener("click", leave);
@@ -429,7 +389,7 @@ if (town) {
       if (!pack.hidden) return;
       const l = (
         inMap
-          ? ["atlasClose", "zoomIn", "zoomOut"].map((i) => document.getElementById(i))
+          ? [...atlas.querySelectorAll("button")]
           : [
               ...(bye.hidden ? [] : [document.getElementById("byeMail"), document.getElementById("byeStay")]),
               close,

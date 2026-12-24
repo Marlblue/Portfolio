@@ -147,16 +147,6 @@ export const cityHeight = (x, z) => {
   for (const b of BLOCKS) if (Math.abs(x - b.x) < b.w / 2 && Math.abs(z - b.z) < b.d / 2) return KERB;
   return -9;
 };
-export const PLACES = [
-  [126, -7, "Station"],
-  [-84, 80, "Red gate"],
-  [-112, -34, "Pier"],
-  [252, -72, "Lighthouse"],
-  [375, -20, "Downtown tower"],
-  [315, 65, "City park"],
-  [435, 65, "Ferris wheel"],
-  [66, 121, "Beach"],
-];
 
 /* ---------- downtown ---------- */
 export async function buildCity(kit) {
