@@ -1701,8 +1701,39 @@ export function createRides(kit) {
   hoop.position.y = 0.25;
   beam.scale.y = 22;
   beam.position.y = 11;
-  mark.add(hoop, beam);
+  // the same light, faint, over whatever stands in front of it: the way is never lost behind a block
+  const ghostMat = beamMat.clone();
+  ghostMat.depthTest = false;
+  ghostMat.uniforms.k = { value: 0.16 };
+  ghostMat.fragmentShader = "uniform float k; " + beamMat.fragmentShader.replace(".42*", "k*");
+  const ghost = new THREE.Mesh(beam.geometry, ghostMat);
+  ghost.scale.y = 40;
+  ghost.position.y = 20;
+  mark.add(hoop, beam, ghost);
   scene.add(mark);
+  // an arrow on the ground beside the cat, shown while the light is off to the side or behind
+  const arrow = new THREE.Group();
+  {
+    const head = (k, c, y) => {
+      const s = new THREE.Shape();
+      s.moveTo(0.75 + k, 0);
+      s.lineTo(-0.5 - k * 0.9, 0.62 + k * 1.3);
+      s.lineTo(-0.2 - k * 0.4, 0);
+      s.lineTo(-0.5 - k * 0.9, -0.62 - k * 1.3);
+      s.closePath();
+      const m = new THREE.Mesh(
+        new THREE.ShapeGeometry(s),
+        new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide, fog: false }),
+      );
+      m.rotation.x = -Math.PI / 2;
+      m.position.y = y;
+      arrow.add(m);
+    };
+    head(0.13, C.dark, 0);
+    head(0, 0xffc928, 0.03);
+    arrow.visible = false;
+    scene.add(arrow);
+  }
   const BASE = { x: 3, z: 0.2, key: "base" },
     STATION = { x: 128, z: 1.4, key: "station" },
     FAR = [
@@ -1714,7 +1745,7 @@ export function createRides(kit) {
       { x: 435, z: 74, key: "wheel" },
     ];
   /* first the round: six parcels for six shops, no clock. Then the station. After that, timed errands all over the island. */
-  const job = { stage: "round", count: 0, on: false, left: 0, streak: 0, cash: 0, to: BASE, last: null };
+  const job = { stage: "round", count: 0, on: false, left: 0, streak: 0, cash: 0, to: BASE, last: null, time: 0 };
   const setMark = (p) => {
     job.to = p;
     mark.position.set(p.x, surface(p.x, p.z), p.z);
@@ -1731,27 +1762,82 @@ export function createRides(kit) {
     setMark(p);
   }
   const aim = () => {
-    const i = courier.shops.findIndex((s) => !s.done);
+    const i = courier.next;
     setMark(i < 0 ? STATION : { x: courier.shops[i].door, z: 0.5, key: i });
   };
+  let since = 0, // seconds since the round began on screen
+    wrong = 0, // seconds spent waiting at a shop whose turn has not come
+    glad = null,
+    gladT = 0;
+  /* whoever stands outside a shop is glad when it opens: they turn to the cat and hop */
+  const calm = () => {
+    if (glad) Object.assign(glad, { y: glad.floor, ry: glad.faced });
+    glad = null;
+  };
+  const delight = (x) => {
+    calm();
+    glad = folk.find((f) => f.kind === "stand" && Math.abs(f.x - x) < 6 && f.z < 1 && f.z > -2) || null;
+    if (glad) Object.assign(glad, { floor: glad.y, faced: glad.ry });
+    gladT = 0;
+  };
   function errands(dt, t) {
-    hoop.scale.setScalar(1 + Math.sin(t * 4) * 0.05);
-    if (me.down || me.inside) {
-      if (job.stage !== "bonus") return;
+    const far = Math.hypot(job.to.x - me.x, job.to.z - me.z),
+      round = job.stage !== "bonus";
+    if (!reduce) hoop.scale.setScalar(1 + Math.sin(t * 4) * 0.05);
+    ghost.visible = far > 14; // up close the plain light is plenty
+    arrow.visible = far > 7 && !me.inside && !me.down && !me.swim && (round || job.on);
+    ghostMat.uniforms.k.value = clamp(far / 130, 0.16, 0.75); // stronger the further there is to go
+    ghost.scale.x = ghost.scale.z = 1 + far * 0.008;
+    if (arrow.visible) {
+      // it sits at the cat's side when the light is behind, clear of the buttons along the bottom
+      const to = Math.atan2(me.z - job.to.z, job.to.x - me.x),
+        turn = away(to, me.yaw),
+        off = Math.abs(turn),
+        at = me.yaw + clamp(turn, -1.75, 1.75),
+        r = (ride ? ride.spec.len * 0.5 + 0.8 : 1.7) + (reduce ? 0 : Math.sin(t * 5) * 0.12),
+        x = me.x + Math.cos(at) * r,
+        z = me.z - Math.sin(at) * r;
+      arrow.position.set(x, Math.max(surface(x, z), me.y, SEA) + 0.12, z);
+      arrow.rotation.y = to;
+      arrow.scale.setScalar(clamp((off - 0.2) * 5, 0.001, 1));
+    }
+    if (glad && !glad.fall) {
+      gladT += dt;
+      glad.ry = Math.atan2(me.x - glad.x, me.z - glad.z);
+      glad.y = glad.floor + (reduce ? 0 : Math.abs(Math.sin(gladT * 7.5)) * 0.62 * Math.max(0, 1 - gladT / 1.7));
+      if (gladT > 1.7) calm();
+    }
+    if (round) {
+      if (since < 1.1 && (since += dt) >= 1.1) say("go");
+      // the clock waits for the first step, and stops for the map and indoors
+      if ((job.time || Math.hypot(me.vx, me.vz) > 0.5) && !me.inside && !chart.open) job.time += dt;
+      if (me.down || me.inside) return;
     }
     if (job.stage === "round") {
-      const i = courier.shops.findIndex((s) => !s.done && Math.hypot(me.x - s.door, me.z - 0.5) < 2.7 && me.y < 2.5);
-      if (i < 0) return;
-      courier.deliver(i, { x: me.x, y: me.y, z: me.z });
-      if (++job.count === shops.length) job.stage = "home";
+      if (far > (ride ? 3.8 : 3) || me.y > 2.5) {
+        // a closed shop is not a dead end: say where the light is
+        const idle = Math.hypot(me.vx, me.vz) < 1.5,
+          here = idle && courier.shops.some((s) => !s.done && Math.hypot(me.x - s.door, me.z - 0.5) < 2.4);
+        if (!here) wrong = 0;
+        else if (wrong < 0.7 && (wrong += dt) >= 0.7) say("later");
+        return;
+      }
+      const key = courier.next,
+        n = ++job.count;
+      if (n === shops.length) job.stage = "home";
+      courier.deliver(key, { x: me.x, y: me.y, z: me.z }, () => {
+        delight(shops[key].x);
+        say("open", { key, n });
+      });
       aim();
       sound("deliver");
-      onDeliver(job.count);
+      onDeliver(n);
       return;
     }
     if (job.stage === "home") {
       if (Math.hypot(me.x - STATION.x, me.z - STATION.z) < 3.2 && me.y < 2.5) {
         job.stage = "bonus";
+        calm();
         if (ride) leave();
         setMark(BASE);
         onFinish();
@@ -1797,6 +1883,7 @@ export function createRides(kit) {
     cars.forEach((c) => (c.g.visible = on));
     things.forEach((o) => (o.m.visible = on));
     mark.visible = on;
+    arrow.visible = false;
   };
   const movers = [...rides.map((v) => ({ v, box: v.mover })), ...cars.map((v) => ({ v, box: v.mover }))];
   return {
@@ -1818,7 +1905,8 @@ export function createRides(kit) {
       beacon.visible = false;
       chart.reset();
       ride = me.ride = close = null;
-      shake = 0;
+      shake = since = wrong = 0;
+      calm();
       if (!on) {
         smoke.m.visible = sparks.m.visible = marks.m.visible = false;
         folk.forEach((f) => {
@@ -1841,7 +1929,7 @@ export function createRides(kit) {
         Object.assign(c, { s: c.start, v: c.max, stun: 0, wait: 0, rock: 0, slip: 0, off: 0, kick: 0, skew: 0 });
         place(c);
       });
-      Object.assign(job, { stage: "round", count: 0, on: false, streak: 0, cash: 0, last: null });
+      Object.assign(job, { stage: "round", count: 0, on: false, streak: 0, cash: 0, last: null, time: 0 });
       aim();
     },
     /* gas and turn come from the same stick or keys that walk the cat */

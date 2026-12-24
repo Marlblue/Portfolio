@@ -1,5 +1,9 @@
 /* The delivery round: six parcels on the cat's back, a shutter on every shop, and what happens when a parcel arrives. */
 const PARTY = [0xe2452f, 0xffc928, 0x35b3a8, 0x2d6fe0, 0xf58ab0, 0xffffff];
+/* The order of the shops, numbered as on the page. Three forward, two back: every leg is long enough to run or ride,
+   there is a corner to turn between any two, and the last shop is the one beside the station. */
+const ROUTE = [0, 3, 1, 4, 2, 5];
+const TOSS = 0.45; // seconds a parcel is in the air
 
 export function createCourier({
   THREE,
@@ -40,15 +44,17 @@ export function createCourier({
   const parcels = shopX.map((_, i) => {
     const m = makeParcel(i),
       n = 5 - i;
-    m.position.set(n % 2 ? 0.18 : -0.18, Math.floor(n / 2) * 0.225, 0);
-    m.rotation.y = (((n * 7) % 5) - 2) * 0.05;
-    load.add(m);
+    m.userData.n = n;
     return m;
   });
-  const flying = makeParcel(1);
-  flying.scale.setScalar(1.5);
-  flying.visible = false;
-  root.add(flying);
+  const stack = (m) => {
+    const { n } = m.userData;
+    m.position.set(n % 2 ? 0.18 : -0.18, Math.floor(n / 2) * 0.225, 0);
+    m.rotation.set(0, (((n * 7) % 5) - 2) * 0.05, 0);
+    m.scale.setScalar(1);
+    load.add(m);
+  };
+  parcels.forEach(stack);
 
   const shops = shopX.map((x, i) => {
     const door = doors.find((d) => d.shop === i).x,
@@ -102,14 +108,8 @@ export function createCourier({
     }
     gala.add(g.build(toon, ink, { cast: false }));
     root.add(gala);
-    const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(1.3, 0.07, 6, 30),
-      new THREE.MeshBasicMaterial({ color: 0xffc928, transparent: true, opacity: 0.75, depthWrite: false }),
-    );
-    ring.rotation.x = Math.PI / 2;
-    ring.position.set(door, 0.3, 0.5);
-    root.add(ring);
-    return { door, front, shutter, gala, ring, open: 0, done: false };
+    // where its parcel is left: beside the door, clear of the workshop's crates
+    return { door, step: door + (i === 3 ? 1.6 : -1.6), front, shutter, gala, open: 0, done: false, parcel: null };
   });
 
   /* paper and sparks: one draw call each */
@@ -213,27 +213,49 @@ export function createCourier({
     onSound("boom", { x, z });
   };
 
+  /* the parcel is on the step: up goes the shutter */
+  const land = (onSound) => {
+    const s = shops[now.i];
+    s.parcel.position.set(s.step, 0.12, s.front + 0.35);
+    s.parcel.rotation.y = 0.3;
+    s.parcel.scale.setScalar(1.5);
+    s.opening = true;
+    cheer(s.door, s.front + 0.8);
+    onSound("shutter");
+    now.landed();
+    now = null;
+  };
+
   return {
     shops,
+    /* parcels handed over so far, 0 to 6 */
+    get delivered() {
+      return sent;
+    },
+    /* the shop the top parcel is for, or -1 when the back is empty */
+    get next() {
+      return sent < ROUTE.length ? ROUTE[sent] : -1;
+    },
     visible(on) {
       root.visible = load.visible = on;
     },
     reset() {
-      shops.forEach((s) => Object.assign(s, { open: 0, done: false }));
-      parcels.forEach((p) => (p.visible = true));
+      shops.forEach((s) => Object.assign(s, { open: 0, done: false, parcel: null }));
+      parcels.forEach(stack);
       sent = 0;
       now = null;
       show = 0;
-      flying.visible = false;
       paper.list = [];
       sparks.list = [];
     },
-    /* from: where the cat is. The parcel hops to the door, then the shutter goes up. */
-    deliver(i, from) {
-      parcels[sent++].visible = false;
+    /* from: where the cat is. The parcel flies to the step, the shutter goes up, and landed() is called. */
+    deliver(i, from, landed) {
+      if (now) land(() => {});
+      const p = parcels[sent++];
+      root.add(p);
       shops[i].done = true;
-      if (now) shops[now.i].opening = true;
-      now = { i, t: 0, from };
+      shops[i].parcel = p;
+      now = { i, t: 0, from, landed };
     },
     spark(x, y, z, c) {
       if (!reduce)
@@ -256,38 +278,35 @@ export function createCourier({
       show = reduce ? 0 : 14;
       sky = [x, z];
       burstT = 0.3;
+      cheer(x + 2, 1.4);
     },
     update(dt, t, speed, onSound) {
       load.rotation.z = reduce ? 0 : Math.sin(t * 9) * 0.02 * Math.min(1, speed / 6);
       load.rotation.x = reduce ? 0 : Math.sin(t * 6.3) * 0.025 * Math.min(1, speed / 6);
       if (now) {
         const s = shops[now.i],
-          u = Math.min(1, (now.t += dt) / 0.55),
+          u = Math.min(1, (now.t += dt) / TOSS),
           f = now.from;
-        flying.visible = u < 1;
-        flying.position.set(
-          lerp(f.x, s.door, u),
-          lerp(f.y + 1.2, 0.2, u) + Math.sin(u * Math.PI) * 1.6,
-          lerp(f.z, s.front + 0.7, u),
+        s.parcel.position.set(
+          lerp(f.x, s.step, u),
+          lerp(f.y + 1.5, 0.12, u) + Math.sin(u * Math.PI) * 1.5,
+          lerp(f.z, s.front + 0.35, u),
         );
-        flying.rotation.y = u * 6.3;
-        if (u === 1) {
-          now = null;
-          s.opening = true;
-          cheer(s.door, s.front + 0.8);
-          onSound("shutter");
-        }
+        s.parcel.rotation.set(reduce ? 0 : -u * 6.28, 0.3 * u, 0);
+        s.parcel.scale.setScalar(1.1 + 0.4 * u);
+        if (u === 1) land(onSound);
       }
-      shops.forEach((s, i) => {
+      for (const s of shops) {
         if (!s.done) s.opening = false;
-        if (s.opening) s.open = Math.min(1, s.open + dt * 1.5);
+        if (s.opening && s.open < 1) {
+          s.open = Math.min(1, s.open + dt * 2);
+          if (!reduce) s.parcel.scale.y = 1.5 * (1 - 0.4 * Math.sin(Math.min(1, s.open * 2.5) * Math.PI)); // a soft landing
+        }
         const e = 1 - (1 - s.open) ** 3;
         s.shutter.scale.y = Math.max(0.04, 1 - e);
         s.shutter.visible = s.open < 1;
         s.gala.visible = s.open > 0.4;
-        s.ring.visible = !s.done;
-        if (s.ring.visible) s.ring.scale.setScalar(1 + Math.sin(t * 3 + i) * 0.06);
-      });
+      }
       if (show > 0) {
         show -= dt;
         if ((burstT -= dt) < 0) {
