@@ -4167,12 +4167,16 @@ export async function createTown({
         if (playing && !me.swim && !reduce)
           for (let i = 1; i <= n; i++) {
             // a ring of dust, thrown out from under the paws
-            const u = bits[(bit - i + bits.length * 2) % bits.length].userData,
+            const m = bits[(bit - i + bits.length * 2) % bits.length],
+              u = m.userData,
               a = (i / n) * 6.28,
               q = 2 - me.vy * 0.12;
             u.vx = Math.cos(a) * q + me.vx * 0.3;
             u.vz = Math.sin(a) * q + me.vz * 0.3;
             u.size *= 0.8;
+            // already apart when first seen, or the puffs stack into one white ball
+            m.position.x += Math.cos(a) * 0.55;
+            m.position.z += Math.sin(a) * 0.55;
           }
         me.sqv = clamp(-me.vy * 0.6, 0, 8);
       }
