@@ -5,6 +5,7 @@ import * as THREE from "../vendor/three.module.min.js"; // r170, kept here so no
 import { createRides } from "./rides.js";
 import { createCourier } from "./courier.js";
 import { buildCity, buildRoom, cityHeight, nearRoad, ROOM } from "./city.js";
+import { createLife, ROUND } from "./sky.js";
 
 const DISPLAY = '"Dela Gothic", sans-serif';
 const SHOP_X = [24, 40, 56, 72, 88, 104];
@@ -598,7 +599,10 @@ export async function createTown({
     glow: { value: new THREE.Color() },
     night: { value: 0 },
     time: { value: 0 },
+    orb: { value: new THREE.Vector3(0.62, 0.3, -0.72).normalize() }, // where the glow is; play mode moves it
+    disc: { value: new THREE.Vector4(0, 0, 0, 0) }, // play mode only: colour of the sun or moon, and its size
   };
+  const ORB = U.orb.value.clone();
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(400, 32, 24),
     new THREE.ShaderMaterial({
@@ -607,14 +611,17 @@ export async function createTown({
       fog: false,
       uniforms: U,
       vertexShader: `varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-      fragmentShader: `uniform vec3 top,mid,low,glow; uniform float night,time; varying vec3 d;
+      fragmentShader: `uniform vec3 top,mid,low,glow,orb; uniform vec4 disc; uniform float night,time; varying vec3 d;
       float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
       void main(){ vec3 v = normalize(d); float y = v.y;
         vec3 c = mix(low, mid, smoothstep(-.02,.2,y)); c = mix(c, top, smoothstep(.14,.5,y));
-        float s = max(dot(v, normalize(vec3(.62,.3,-.72))),0.); c = mix(c, glow, pow(s,14.)*.42*(1.-night));
+        float s = max(dot(v, orb),0.); c = mix(c, glow, pow(s,14.)*.42*(1.-night));
         vec2 g = vec2(atan(v.x,-v.z)*70., y*78.); vec2 f = fract(g)-.5; float r = h(floor(g));
         float st = step(.9,r)*smoothstep(.16*r,.0,length(f+vec2(h(floor(g)+3.)-.5,h(floor(g)+7.)-.5)*.6));
         c += st*night*smoothstep(.02,.2,y)*(.65+.35*sin(time*2.+r*90.));
+        if (disc.w > 0.) { float a = distance(v, orb)/disc.w; // a flat disc in two rings of haze
+          vec3 face = disc.rgb*(1. - .1*smoothstep(.75,.95,night)*(step(distance(v, orb + disc.w*vec3(0.,.3,-.32)), disc.w*.26) + step(distance(v, orb + disc.w*vec3(0.,-.28,.2)), disc.w*.36)));
+          c = mix(c, disc.rgb, (1.-.45*night)*(.16*smoothstep(2.9,2.8,a) + .2*smoothstep(1.75,1.68,a))); c = mix(c, face, smoothstep(1.02,.98,a)); }
         gl_FragColor = vec4(c,1.); }`,
     }),
   );
@@ -1654,7 +1661,8 @@ export async function createTown({
   scene.add(ring);
   let courier = null,
     rides = null,
-    city = null;
+    city = null,
+    life = null;
   const cityGroup = new THREE.Group();
   across.add(cityGroup);
   /* doors: where to stand, which way the front faces (+1 towards +z), and what is behind it */
@@ -1668,7 +1676,9 @@ export async function createTown({
   ].map(([o, kind], i) => ({ x: SHOP_X[i] + o, z: -0.6, face: 1, kind, shop: i }));
   async function openWorld() {
     shareFrom = performance.now();
-    const keep = [T, G, panes, signs, lampAt];
+    const keep = [T, G, panes, signs, lampAt],
+      lamps = [...lampAt], // every light out of doors; sky.js draws them all at once
+      lamp = (...l) => lamps.push(l);
     const fresh = () => {
       T = new Batch();
       G = new Batch(T.faces);
@@ -1683,7 +1693,7 @@ export async function createTown({
         signs,
         buildPanes(panes),
       );
-      lampAt.forEach(([x, y, z, q]) => addGlow(wx(x), y, wz(z), q));
+      lampAt.forEach(([x, y, z, q]) => lamp(wx(x), y, wz(z), q));
     };
     const door2 = (x, z) => {
       box(T, x, 0.1, z, 1.5, 2.4, 0.16, C.wood);
@@ -1968,7 +1978,7 @@ export async function createTown({
       toon,
       ink,
       buildPanes,
-      addGlow,
+      addGlow: lamp,
       group: cityGroup,
       doors,
     });
@@ -2027,6 +2037,8 @@ export async function createTown({
       shops: SHOP_X.map((x, i) => ({ x, z: 0.5, key: i, name: projects[i].name })),
     });
     rides.show(false);
+    await share();
+    life = createLife({ THREE, scene, ramp, Batch, box, toon, C, F, U, doors, lamps, surface, reduce, touch });
     settleWorld();
     await share();
     onLoad(0.6);
@@ -2561,7 +2573,7 @@ export async function createTown({
     if (who !== talker) {
       talker = who;
       if (who) {
-        talk.textContent = who.say;
+        talk.textContent = (playing && day > 4 && who.eve) || who.say;
         if (who.k && who.kind !== "sleep") onSound("meow");
       }
     }
@@ -2571,6 +2583,36 @@ export async function createTown({
       talk.classList.toggle("on", v3.z < 1);
       talk.style.transform = `translate(${Math.round(clamp(((v3.x + 1) / 2) * W, half, W - half))}px,${Math.round(clamp(((1 - v3.y) / 2) * H, 130, H - 90))}px) translate(-50%,-100%)`;
     } else talk.classList.remove("on");
+  }
+
+  /* evening: other things to say, and the two from the far shore come to the station for the fireworks */
+  [
+    "The clock still says three. It is not three.",
+    "Closing soon. The chairs are yours, though.",
+    "Lanterns are lit! Now I can see you coming.",
+    "Last machine off. Listen, crickets.",
+    "Open late. Cats still not on the list.",
+    "The shirt glows a little. I didn't plan that.",
+    "Last train soon. Fireworks first.",
+    "I came for the fireworks. You too?",
+    "Best spot in town, right here. Look up!",
+    "I left the lighthouse on. It'll manage.",
+  ].forEach((s, i) => (folk[i].eve = s));
+  const crowd = [
+    [folk[8], 122.6, -0.9],
+    [folk[9], 132.2, -0.7],
+  ].map(([f, x, z]) => ({ f, there: [x, z, Math.PI], home: [f.x, f.z, f.ry], out: false }));
+  function gather(on) {
+    for (const c of crowd) {
+      const [x, z, ry] = on ? c.there : c.home,
+        f = c.f;
+      if (c.out === on || f.fall || (on && Math.hypot(x - me.x, z - me.z) < 45)) continue; // never in plain sight
+      c.out = on;
+      Object.assign(f, { x, z, ry, turn: ry, y: surface(x, z) });
+      f.solid[0] = x;
+      f.solid[1] = z;
+      f.solid[4] = f.y + 4;
+    }
   }
 
   /* dust and drops */
@@ -3368,6 +3410,17 @@ export async function createTown({
     leaveRoom();
     hold = 0;
     moonlit = false;
+    day = dayV = 0; // every round starts at noon
+    hues = on ? ROUND : DAY;
+    U.orb.value.copy(ORB);
+    U.disc.value.set(0, 0, 0, 0);
+    glows.visible = !on; // the open town has its own lamps and gulls, a draw call for each kind
+    gulls.forEach((g) => (g.visible = !on));
+    if (life) {
+      life.root.visible = on;
+      life.reset();
+    }
+    gather(false);
     courier?.reset();
     courier?.visible(on);
     rides?.show(on);
@@ -3390,11 +3443,11 @@ export async function createTown({
     L = new THREE.Vector3(),
     A = new THREE.Color(),
     B = new THREE.Color(),
+    A2 = new THREE.Color(),
     v3 = new THREE.Vector3();
   /* the round is done: night falls, and the camera turns to the fireworks over the station */
   let hold = 0,
     moonlit = false,
-    cutT = 0,
     gaze = 0;
   function allDone() {
     moonlit = true;
@@ -3439,14 +3492,34 @@ export async function createTown({
     snap = true,
     last = performance.now(),
     clock = 0;
+  /* The hour in play mode: 0 at noon, one more for each parcel, 6 at night. It eases like a weight on a spring, about twelve
+     seconds to settle, so two quick deliveries run together. A new round winds the day back in three or four. */
+  let day = 0,
+    dayV = 0,
+    hues = DAY;
+  const delivered = () => {
+    if (moonlit) return 6;
+    if (courier.delivered !== undefined) return courier.delivered;
+    let n = 0;
+    for (const s of courier.shops) if (s.done) n++;
+    return n;
+  };
+  function pass24(dt) {
+    const to = delivered(),
+      w = to < day - 0.5 ? 1.6 : 0.48;
+    dayV += (w * w * (to - day) - 2 * w * dayV) * dt;
+    day = clamp(day + dayV * dt, 0, 6);
+    gather(to > 2);
+    return me.inside ? 0.2 : day; // indoors the lights are on
+  }
   const mixRaw = (out, k, i, f) => {
-    A.setHex(DAY[i][k], THREE.LinearSRGBColorSpace);
-    B.setHex(DAY[i + 1][k], THREE.LinearSRGBColorSpace);
+    A.setHex(hues[i][k], THREE.LinearSRGBColorSpace);
+    B.setHex(hues[i + 1][k], THREE.LinearSRGBColorSpace);
     out.copy(A).lerp(B, f);
   };
   const mixLit = (out, k, i, f) => {
-    A.setHex(DAY[i][k]);
-    B.setHex(DAY[i + 1][k]);
+    A.setHex(hues[i][k]);
+    B.setHex(hues[i + 1][k]);
     out.copy(A).lerp(B, f);
   };
 
@@ -3540,7 +3613,7 @@ export async function createTown({
       f = clamp(pr - i, 0, 1),
       a = stops[i],
       b = stops[i + 1];
-    let goalT;
+    let goalT, hourNow;
     if (playing) {
       let ax = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0),
         az = (keys.ArrowUp || keys.KeyW ? 1 : 0) - (keys.ArrowDown || keys.KeyS ? 1 : 0);
@@ -3680,8 +3753,7 @@ export async function createTown({
         jobT = 0.2;
         onJob(rides.job);
       }
-      goalT = me.inside ? 0.1 : moonlit ? 3 : (rides.job.count / 6) * 2.25; // the day passes with the round, not with the clock
-      cutT = passing ? 0.4 : Math.max(0, cutT - dt);
+      hourNow = pass24(dt); // the day passes with the round, not with the clock
       const c = Math.cos(me.yaw),
         n = Math.sin(me.yaw),
         ch = Math.cos(me.pitch),
@@ -3776,12 +3848,13 @@ export async function createTown({
       me.z = lerp(me.z, lerp(a.z, b.z, f), reduce ? 1 : 1 - Math.exp(-dt * 5));
       me.vz = 0;
     }
-    tod = snap || reduce ? goalT : lerp(tod, goalT, 1 - Math.exp(-dt * (!playing ? 6 : cutT ? 30 : 1.3)));
+    if (playing) tod = hourNow / 2;
+    else hourNow = tod = snap || reduce ? goalT : lerp(tod, goalT, 1 - Math.exp(-dt * 6));
     snap = false;
 
     /* colour of the hour */
-    const k = Math.min(2, Math.floor(tod)),
-      q = tod - k;
+    const k = Math.min(hues.length - 2, Math.floor(hourNow)),
+      q = hourNow - k;
     mixRaw(U.top.value, "top", k, q);
     mixRaw(U.mid.value, "mid", k, q);
     mixRaw(U.low.value, "low", k, q);
@@ -3794,9 +3867,20 @@ export async function createTown({
     mixLit(sun.color, "sun", k, q);
     mixLit(amb.color, "amb", k, q);
     mixLit(scene.fog.color, "fog", k, q);
-    sun.intensity = lerp(DAY[k].si, DAY[k + 1].si, q);
-    amb.intensity = lerp(DAY[k].ai, DAY[k + 1].ai, q);
-    U.night.value = smooth(1.7, 2.9, tod);
+    sun.intensity = lerp(hues[k].si, hues[k + 1].si, q);
+    amb.intensity = lerp(hues[k].ai, hues[k + 1].ai, q);
+    U.night.value = playing ? smooth(1.62, 2.85, tod) : smooth(1.7, 2.9, tod);
+    if (playing) {
+      // the sun comes down to the end of the road, slips behind downtown, and the moon takes its place
+      const moon = hourNow > 5,
+        a = hues[moon ? 5 : k],
+        b = hues[k + 1],
+        f = moon ? 1 : q,
+        up = moon ? lerp(-0.12, b.orb[1], smooth(0.25, 1, q)) : lerp(a.orb[1], b.orb[1], f);
+      U.orb.value.set(lerp(a.orb[0], b.orb[0], f), up, lerp(a.orb[2], b.orb[2], f)).normalize();
+      mixRaw(A2, "disc", moon ? 5 : k, f);
+      U.disc.value.set(A2.r, A2.g, A2.b, lerp(a.size, b.size, f));
+    }
     U.time.value = ink.uniforms.time.value = t;
     glowMat.opacity = smooth(1.6, 2.6, tod) * (playing ? 0.45 : 1);
     glowMat.visible = glowMat.opacity > 0.01;
@@ -3821,6 +3905,12 @@ export async function createTown({
       me.inside ? 17 : lerp(34, 17, clamp(tod / 2, 0, 1)) + (playing ? 12 : 0),
       27 + sz,
     );
+    if (playing && !me.inside) {
+      const a = hues[k].sp,
+        b = hues[k + 1].sp;
+      sun.position.set(L.x + lerp(a[0], b[0], q), lerp(a[1], b[1], q), sz + lerp(a[2], b[2], q));
+      life.update(hourNow, t, me, sun, amb);
+    } else if (playing) life.root.visible = false;
     {
       // move the shadow map by whole texels, or every edge crawls as the camera travels
       const s = sun.shadow.camera,
