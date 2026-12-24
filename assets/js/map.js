@@ -322,7 +322,7 @@ export function createMap({ surface, shore, solid, SEA, shops, me, clamp }) {
       cx = X0 + WW / 2;
       cz = Z0 + DD / 2;
       document.getElementById("atlasClose").focus({ preventScroll: true });
-    } else document.getElementById("playClose").focus({ preventScroll: true });
+    } else document.getElementById("play").focus({ preventScroll: true });
   };
   addEventListener("resize", () => open && fit());
   mini.parentElement.addEventListener("click", () => show(true));

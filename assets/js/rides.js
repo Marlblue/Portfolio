@@ -203,7 +203,7 @@ export function createRides(kit) {
   park("scooter", scooter(0x2d6fe0), 246, -60, 2.6);
   park("truck", truck(0x9ad0c2), -46, 0.1, 0);
   park("truck", truck(0xf29a3a), 158, 10.8, Math.PI);
-  park("boat", boat(), -108.2, -34, 1.57);
+  park("boat", boat(), -108.2, -36, 1.57);
   {
     let z = 124,
       x = 512;

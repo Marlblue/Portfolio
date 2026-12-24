@@ -44,6 +44,7 @@ function ending(on) {
     endT = setTimeout(() => {
       root.classList.remove("finale");
       bye.hidden = false;
+      if (!document.getElementById("atlas").hidden) document.getElementById("atlasClose").click();
       document.getElementById("byeStay").focus({ preventScroll: true });
     }, 4600);
 }
@@ -288,7 +289,9 @@ if (town) {
   world.addEventListener("webglcontextlost", () => document.documentElement.classList.add("lost"));
   world.addEventListener("webglcontextrestored", () => document.documentElement.classList.remove("lost"));
   const open = document.getElementById("playOpen"),
-    close = document.getElementById("playClose");
+    close = document.getElementById("playClose"),
+    // the game itself holds focus, so a stray Enter or Space never presses Exit
+    stage = document.getElementById("play");
   const root = document.documentElement,
     main = document.getElementById("main");
   const tip = document.getElementById("tip"),
@@ -316,7 +319,7 @@ if (town) {
     if (!history.state?.play) history.pushState({ play: true }, ""); // so the phone's Back button leaves the game, not the site
     if (town.ready) {
       // been here before: a short cut to dark
-      close.focus();
+      stage.focus();
       await frames(2);
       fade.classList.add("on");
       await wait(210);
@@ -326,7 +329,7 @@ if (town) {
       if (!here()) return;
       fade.classList.remove("on");
     } else if (!(await load(here))) return;
-    close.focus();
+    stage.focus();
     tip.textContent = coarse ? TOUCH : keysTip;
     tip.hidden = false;
     clearTimeout(tipT);
@@ -391,7 +394,7 @@ if (town) {
   const leave = () => (history.state?.play ? history.back() : stop());
   document.getElementById("byeStay").addEventListener("click", () => {
     ending(false);
-    close.focus({ preventScroll: true });
+    stage.focus({ preventScroll: true });
   });
   // a head start, unseen, for anyone about to press it
   ["pointerenter", "focus"].forEach((e) =>
@@ -440,14 +443,14 @@ if (town) {
       const at = l.indexOf(document.activeElement);
       l[e.shiftKey ? (Math.max(at, 0) - 1 + l.length) % l.length : (at + 1) % l.length].focus();
     }
-    // next to a shop, Enter goes in rather than pressing Exit
+    // next to a shop, Enter opens its site, unless a button has focus
     if (
       e.key === "Enter" &&
       !site.hidden &&
       !inMap &&
       bye.hidden &&
       !e.repeat &&
-      [close, document.body].includes(document.activeElement)
+      [stage, document.body].includes(document.activeElement)
     ) {
       e.preventDefault();
       site.click();

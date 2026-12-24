@@ -98,7 +98,7 @@ document.documentElement.classList.add("loading");setTimeout(()=>document.docume
 <div class="meow" id="meow" aria-hidden="true">Nyaa!</div>
 <div class="meow talk" id="talk" role="status"></div>
 
-<div class="play" id="play" role="dialog" aria-modal="true" aria-label="Play as the cat" aria-describedby="tip">
+<div class="play" id="play" tabindex="-1" role="dialog" aria-modal="true" aria-label="Play as the cat" aria-describedby="tip">
   <div class="hud"><div class="chip score"><svg width="26" height="18" viewBox="0 0 30 20" aria-hidden="true"><path d="M20 10 28 3v14ZM2 10c4-9 15-9 19 0-4 9-15 9-19 0Z" fill="#e59a3c" stroke="#18204a" stroke-width="2" stroke-linejoin="round"/><circle cx="8" cy="8.500" r="1.500" fill="#18204a"/></svg><span class="vh">Taiyaki found: </span><span aria-live="polite" id="score">0 / 20</span></div>
   <div class="chip job" id="job" hidden><b></b><span aria-live="polite"></span></div>
   <div class="hud-right"><div class="chip"><button class="sound" type="button" aria-pressed="false" aria-label="Sound"><svg width="22" height="20" viewBox="0 0 26 24" aria-hidden="true"><path d="M3 9v6h4l6 5V4L7 9Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path class="waves" d="M17 8.5a5 5 0 0 1 0 7M20 5.500a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"/><path class="mute" d="m17 9 6 6m0-6-6 6" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"/></svg></button></div><button class="btn" type="button" id="playClose">Exit</button></div></div>

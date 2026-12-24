@@ -3075,21 +3075,13 @@ export async function createTown({
   }
   const use = () => {
     if (passing || me.down || hold) return;
-    if (
-      !me.ride &&
-      doorway &&
-      !(
-        rides?.near() &&
-        !me.inside &&
-        Math.hypot(rides.near().x - me.x, rides.near().z - me.z) < Math.hypot(doorway.x - me.x, doorway.z - me.z)
-      )
-    )
-      pass();
+    if (!me.ride && doorway)
+      pass(); // the button says "Go in", so the door wins over a parked ride
     else rides?.use();
   };
   rideBtn.addEventListener("click", () => {
     use();
-    document.getElementById("playClose").focus({ preventScroll: true });
+    document.getElementById("play").focus({ preventScroll: true });
   });
   ["pointerup", "pointercancel"].forEach((n) =>
     addEventListener(n, (e) => {
@@ -3124,15 +3116,8 @@ export async function createTown({
     }
     if (e.code === "KeyE" && !e.repeat) use();
     keys[e.code] = true;
-    if (e.code.startsWith("Arrow") || (e.code === "Space" && document.activeElement?.id !== "playClose"))
+    if (e.code.startsWith("Arrow") || (e.code === "Space" && document.activeElement?.tagName !== "BUTTON"))
       e.preventDefault();
-  });
-  // the exit button has focus while playing; space still means jump
-  document.getElementById("playClose").addEventListener("keydown", (e) => {
-    if (e.code === "Space") e.preventDefault();
-  });
-  document.getElementById("playClose").addEventListener("keyup", (e) => {
-    if (e.code === "Space") e.preventDefault();
   });
   // props around the shops and the station
   [11.8, 9, 9.4, 10.4, 8.8, 9.4].forEach((w, n) => solid.push([SHOP_X[n], F - 2.4, w, 4.8, 8]));
@@ -3330,7 +3315,7 @@ export async function createTown({
     leaveRoom();
     Object.assign(me, HOME);
     home.hidden = true;
-    document.getElementById("playClose").focus();
+    document.getElementById("play").focus();
   });
   function play(on) {
     playing = on;

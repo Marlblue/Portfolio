@@ -637,6 +637,10 @@ footer a {
   pointer-events: none;
   display: none;
 }
+.play:focus {
+  outline: 0;
+  box-shadow: none;
+}
 .playing .play {
   display: block;
 }
