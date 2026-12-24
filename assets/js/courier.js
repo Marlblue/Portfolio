@@ -210,7 +210,7 @@ export function createCourier({
         c: i % 4 ? c : 0xffffff,
       });
     }
-    onSound("boom");
+    onSound("boom", { x, z });
   };
 
   return {

@@ -553,7 +553,7 @@ export function createRides(kit) {
             v.boost = Math.max(v.boost, 0.35); // a good jump pays too
           }
           if (v.vy < -6) {
-            sound("land");
+            sound("land", v, -v.vy);
             shake = Math.min(0.3, -v.vy * 0.02);
             if (s.water) spray(6, true, v.x, g + 0.1, v.z);
             else for (let i = 0; i < 8; i++) puff(v.x, g + 0.1, v.z, Math.cos(i * 0.8) * 3.4, Math.sin(i * 0.8) * 3.4);
@@ -1062,7 +1062,7 @@ export function createRides(kit) {
       c.v = go > c.v ? Math.min(go, c.v + 5 * dt) : Math.max(go, c.v - (me2 && ride ? 19 : 12) * dt); // brakes are only so good: step out late and it hits
       c.dive = lerp(c.dive, dt > 0 ? clamp((c.v - v0) / dt, -14, 5) * 0.006 : c.dive, ease(8, dt));
       if (gap < 9 && me2 && c.honk < 0) {
-        sound("horn");
+        sound("horn", c);
         c.honk = 2.2;
       }
       // pull out or back in, at a pace that suits how fast it is rolling
@@ -1310,7 +1310,7 @@ export function createRides(kit) {
           const v = knock(o, dx, dz, m, mx, mz, !!ride);
           o.x += (dx / (m || 1)) * over;
           o.z += (dz / (m || 1)) * over;
-          if (v > 2) sound("bonk");
+          if (v > 2) sound("bonk", o);
           if (ride) {
             const k = Math.exp(-dt / ride.spec.mass);
             ride.vx *= k;
@@ -1536,7 +1536,7 @@ export function createRides(kit) {
           z: 0,
         };
         if (f.solid) f.solid[4] = -99;
-        sound("bonk");
+        sound("bonk", f);
         say("sorry");
         if (ride) {
           ride.vx *= 0.8;
@@ -1745,7 +1745,7 @@ export function createRides(kit) {
       courier.deliver(i, { x: me.x, y: me.y, z: me.z });
       if (++job.count === shops.length) job.stage = "home";
       aim();
-      sound("fish");
+      sound("deliver");
       onDeliver(job.count);
       return;
     }
@@ -1868,6 +1868,7 @@ export function createRides(kit) {
             watch(v, gas, dt);
             Object.assign(me, { x: v.x, z: v.z, y: v.y, vx: v.vx, vz: v.vz, ground: !v.air });
             if (bump > 3.5) crash(bump, v);
+            else if (bump > 1.5) sound("bump", v, bump);
           }
           if (!v.spec.water && surface(v.x, v.z) < SEA - 0.5) {
             spray(18, true, v.x, SEA, v.z);

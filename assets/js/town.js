@@ -2562,7 +2562,7 @@ export async function createTown({
       talker = who;
       if (who) {
         talk.textContent = who.say;
-        if (who.k && who.kind !== "sleep") onSound("meow");
+        if (who.k && who.kind !== "sleep") onSound("meow", who);
       }
     }
     if (who) {
@@ -3435,6 +3435,21 @@ export async function createTown({
     }
   }
 
+  /* what the paws are on, for the sound of a step */
+  const underfoot = () => {
+    if (!playing) return "stone";
+    const { x, z } = me,
+      y = surface(x, z);
+    if (me.inside || me.floor > y + 0.1) return "wood"; // floorboards, roofs, crates
+    const h = land(x, z);
+    if (x > -150 && x < 270 && z > -13.2 && z < 39.3 && h < 0.2) return z < -8.8 ? "gravel" : "stone";
+    if (nearRoad(x, z, 3.7) || (x > 280 && cityHeight(x, z) > h)) return "stone";
+    if (shore(x, z) < 5) return "sand";
+    return Math.abs(x + 84) < 2.2 && z < 82 ? "gravel" : "grass";
+  };
+  // what the listener is near: one object, refilled every frame
+  const heard = {};
+
   /* ---------- the loop ---------- */
   const P = new THREE.Vector3(),
     L = new THREE.Vector3(),
@@ -3453,6 +3468,7 @@ export async function createTown({
     courier.finale(STATION_X, -48);
     me.meow = 2;
     onSound("meow");
+    onSound("finale");
     onSay("end");
   }
   /* things that never move need no arithmetic every frame; small signs are dropped once they are specks */
@@ -4158,13 +4174,13 @@ export async function createTown({
     if (sat) me.ground = true;
     else if (me.down && me.y <= me.floor && me.vy < -5 && !me.swim) {
       me.y = me.floor;
+      onSound("land", me, -me.vy, underfoot());
       me.vy *= -0.35;
       me.rollV *= 0.6;
-      onSound("land");
       spray(4, false, me.x, me.floor + 0.1, me.z);
     } else if (me.y <= me.floor || (me.ground && me.y - me.floor < 0.4)) {
       if (!me.ground && me.vy < -3) {
-        onSound(me.swim ? "splash" : "land");
+        onSound(me.swim ? "splash" : "land", me, -me.vy, underfoot());
         const n = me.swim ? 18 : clamp(-me.vy | 0, 4, 10);
         spray(n, me.swim, me.x, me.swim ? SEA : me.floor + 0.1, me.z);
         if (playing && !me.swim && !reduce)
@@ -4206,7 +4222,7 @@ export async function createTown({
     if (beat !== me.beat) {
       me.beat = beat;
       if (speed > 1.5 && me.ground && !sat && !me.down) {
-        onSound(me.swim ? "paddle" : "step");
+        onSound(me.swim ? "paddle" : "step", me, speed, underfoot());
         if (playing)
           spray(me.swim ? 3 : 1, me.swim, me.x - me.vx * 0.07, me.swim ? SEA : me.y + 0.1, me.z - me.vz * 0.07);
       }
@@ -4278,14 +4294,21 @@ export async function createTown({
     drift(dt);
     glowworms(t);
     const near01 = (x, z, r) => clamp(1 - Math.hypot(x - L.x, z - (playing ? me.z : 0)) / r, 0, 1);
-    onEnv({
-      tod,
-      sea: playing ? clamp(1 - shore(me.x, me.z) / 38, 0, 1) : 1 - smooth(4, 40, L.x) * 0.9,
-      bell: trainDue ? near01(CX, -8, 60) : 0,
-      rail: express.visible ? near01(express.position.x, TRACK_Z, 42) : 0,
-      motor: sat ? 0.25 + 0.75 * Math.min(1, Math.abs(sat.f || 0) / sat.spec.top) : 0,
-      deep: sat && sat.kind !== "scooter",
-    });
+    heard.tod = tod;
+    heard.sea = playing ? clamp(1 - shore(me.x, me.z) / 38, 0, 1) : 1 - smooth(4, 40, L.x) * 0.9;
+    heard.bell = trainDue ? near01(CX, -8, 60) : 0;
+    heard.rail = express.visible ? near01(express.position.x, TRACK_Z, 42) : 0;
+    heard.trainX = express.position.x;
+    heard.motor = sat ? 0.25 + 0.75 * Math.min(1, Math.abs(sat.f || 0) / sat.spec.top) : 0;
+    heard.ride = sat ? sat.kind : null;
+    heard.slide = sat && !sat.air ? clamp((Math.abs(sat.side || 0) - 2.2) / 6, 0, 1) : 0;
+    heard.playing = playing;
+    heard.delivered = playing && rides ? rides.job.count : 0;
+    heard.inside = !!me.inside;
+    heard.x = playing ? me.x : L.x;
+    heard.z = playing ? me.z : 0;
+    heard.yaw = playing ? me.yaw : Math.PI / 2;
+    onEnv(heard);
 
     // outlines thinner than a hair on the horizon are not worth drawing twice
     if ((tileT = (tileT + 1) % 8) === 0)

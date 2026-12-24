@@ -230,7 +230,7 @@ try {
       host: new URL(p.querySelector("a").href).hostname,
       text: p.querySelector("p").textContent,
     })),
-    onSound: (name) => sound?.hit(name),
+    onSound: (...what) => sound?.hit(...what),
     onEnv: (e) => sound?.env(e),
     onSay: say,
     onJob: showJob,
@@ -271,12 +271,14 @@ if (town) {
     },
     wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const coarse = matchMedia("(pointer: coarse)").matches;
-  let from = open;
+  let from = open,
+    hadSound = false;
   const start = async (e) => {
     from = e?.currentTarget || open;
     if (coarse) root.requestFullscreen?.({ navigationUI: "hide" }).catch(() => {}); // the whole phone, where the browser allows it
     const mine = ++visit,
       here = () => mine === visit;
+    hadSound = !!sound?.on;
     root.classList.add("playing");
     root.style.overflow = "hidden";
     main.inert = true;
@@ -349,6 +351,7 @@ if (town) {
     lenis?.start();
     town.play(false);
     town.run(true);
+    if (sound?.on && !hadSound) toggleSound(); // sound turned on in the game ends with the game
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     from.focus({ preventScroll: true });
   };
