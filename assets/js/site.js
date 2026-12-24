@@ -10,9 +10,11 @@ const SHOUT = {
   wet: "Splash!",
   sorry: "Sorry!",
   start: "Delivery! Follow the light",
+  go: "Six parcels to deliver.\nFollow the yellow light!",
+  later: "Not this shop yet.\nFollow the yellow light",
   late: "Too late!",
   arrived: "You made it!",
-  parcel: (v) => `Delivered! ${v} of 6`,
+  open: (v) => `${SHOPS[v.key]}\nis open! ${v.n} of 6`,
   end: "All delivered!",
   paid: (v) => `Delivered! +¥${v}`,
   air: (v) => `Big air! ${v.toFixed(1)} s`,
@@ -32,7 +34,40 @@ const VERB = { riding: "Get off", foot: "Ride", enter: "Go in", exit: "Go out" }
 let toastT,
   tipT,
   endT,
+  round = null,
   drifted = false;
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+/* the little line under the contact card: the time, the best one kept on this device, the snacks and a kind word */
+function results() {
+  const time = Math.max(1, Math.floor(round.time)),
+    snacks = document.getElementById("score").textContent,
+    found = parseInt(snacks);
+  let best = 0;
+  try {
+    best = parseInt(localStorage.getItem("courier-best")) || 0;
+    if (!best || time < best) localStorage.setItem("courier-best", time);
+  } catch {
+    // no storage here: the time still shows
+  }
+  const rank =
+    found === 20
+      ? "Every parcel and every snack. Legend."
+      : found >= 8
+        ? "Came for the parcels, stayed for the snacks."
+        : time < 75
+          ? "Fastest paws in town."
+          : time < 150
+            ? "Right on time."
+            : time < 300
+              ? "Steady paws, happy shops."
+              : "Took the scenic route. Good choice.";
+  document.getElementById("byeRank").textContent = rank;
+  document.getElementById("byeStats").textContent = [
+    `Time ${clock(time)}`,
+    best && time < best ? "New best!" : `Best ${clock(best || time)}`,
+    `Taiyaki ${snacks}`,
+  ].join(" · ");
+}
 /* the round is over: clear the screen for the fireworks, then ask the question the whole town leads up to */
 function ending(on) {
   const root = document.documentElement,
@@ -42,9 +77,10 @@ function ending(on) {
   bye.hidden = true;
   if (on)
     endT = setTimeout(() => {
+      results();
       root.classList.remove("finale");
       bye.hidden = false;
-      document.getElementById("byeStay").focus({ preventScroll: true });
+      document.getElementById("byeMail").focus({ preventScroll: true });
     }, 4600);
 }
 function say(kind, v) {
@@ -70,17 +106,25 @@ function say(kind, v) {
   if (BUZZ[kind] && !reduce) navigator.vibrate?.(BUZZ[kind]);
   const el = document.getElementById("toast"),
     s = SHOUT[kind];
-  el.textContent = typeof s === "function" ? s(v) : s;
+  if (!s) return;
+  if (kind === "open" && v.n === 1) document.getElementById("tip").hidden = true; // it worked, so it has been read
+  const [big, small] = (typeof s === "function" ? s(v) : s).split("\n");
+  el.textContent = big;
+  if (small) el.innerHTML = `<b>${el.innerHTML}</b> ${small}`;
+  el.classList.toggle("sign", !!small);
   el.classList.add("on");
   clearTimeout(toastT);
-  toastT = setTimeout(() => el.classList.remove("on"), 1700);
+  toastT = setTimeout(() => el.classList.remove("on"), kind === "go" ? 3200 : 1700);
 }
 function showJob(job) {
   const el = document.getElementById("job"),
     key = job.to.key,
     left = Math.ceil(job.left);
+  round = job;
   el.hidden = false;
   el.classList.toggle("late", job.on && left <= 6);
+  const c = job.stage === "bonus" ? "" : clock(job.time);
+  if (el.children[2].textContent !== c) el.children[2].textContent = c;
   if (job.stage !== "bonus") {
     const a = `${job.count} / 6`,
       b = job.stage === "home" ? "All delivered! Go to the station" : `Deliver to ${SHOPS[key]}`;
@@ -393,6 +437,17 @@ if (town) {
     ending(false);
     close.focus({ preventScroll: true });
   });
+  document.getElementById("byeAgain").addEventListener("click", async () => {
+    const mine = ++visit;
+    ending(false);
+    close.focus({ preventScroll: true });
+    fade.classList.add("on");
+    await wait(210);
+    if (mine !== visit) return;
+    town.play(true);
+    await frames(4);
+    if (mine === visit) fade.classList.remove("on");
+  });
   // a head start, unseen, for anyone about to press it
   ["pointerenter", "focus"].forEach((e) =>
     open.addEventListener(e, () => {
@@ -428,7 +483,7 @@ if (town) {
         inMap
           ? ["atlasClose", "zoomIn", "zoomOut"].map((i) => document.getElementById(i))
           : [
-              ...(bye.hidden ? [] : [document.getElementById("byeMail"), document.getElementById("byeStay")]),
+              ...(bye.hidden ? [] : ["byeMail", "byeAgain", "byeStay"].map((i) => document.getElementById(i))),
               close,
               soundButtons[1],
               site,
