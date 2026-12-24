@@ -1,6 +1,6 @@
 # Hilmy Hafizh · Portfolio
 
-Personal portfolio of Hilmy Hafizh, website developer.
+Personal portfolio of Hilmy Hafizh, web developer.
 
 A single static page set in a small cel-shaded seaside town. Scrolling walks through it from noon to night, and each project is a building.
 
@@ -14,7 +14,7 @@ A single static page set in a small cel-shaded seaside town. Scrolling walks thr
 - `assets/js/sound.js`: all sound, synthesised, off by default
 - `assets/js/town.js`: the 3D town, drawn in code with Three.js, plus the free-roam cat
 
-Three.js and Lenis load from CDNs. Fonts are self-hosted. If WebGL is missing, the page falls back to plain text on a sky.
+Three.js (r170) and Lenis (1.1.13) sit in `assets/vendor`, so the page needs no outside server. Fonts are self-hosted. If WebGL is missing, the page falls back to plain text on a sky.
 
 ## Run locally
 

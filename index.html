@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Hilmy Hafizh · Website Developer</title>
-<meta name="description" content="Hilmy Hafizh, website developer. Recent work and contact.">
+<title>Hilmy Hafizh · Web Developer</title>
+<meta name="description" content="Hilmy Hafizh, web developer working with React, Next.js and TypeScript. Six live business sites, from a course store with payments to a restaurant ordering cart.">
 <link rel="canonical" href="https://marlblue.github.io/Portfolio/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://marlblue.github.io/Portfolio/">
-<meta property="og:title" content="Hilmy Hafizh · Website Developer">
-<meta property="og:description" content="Walk through a small seaside town where every shop is a website I built.">
+<meta property="og:title" content="Hilmy Hafizh · Web Developer">
+<meta property="og:description" content="React, Next.js and TypeScript. Walk through a small seaside town where every shop is a website I built.">
 <meta property="og:image" content="https://marlblue.github.io/Portfolio/assets/og.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -17,16 +17,17 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#1766d6">
 <script>/* the crossing only closes when scripts can open it again */
-document.documentElement.classList.add("loading");setTimeout(()=>document.documentElement.classList.remove("loading"),20000)</script>
+document.documentElement.classList.add("loading");setTimeout(()=>document.documentElement.classList.remove("loading"),12000)</script>
 <link rel="modulepreload" href="assets/js/town.js">
 <link rel="modulepreload" href="assets/js/rides.js">
 <link rel="modulepreload" href="assets/js/courier.js">
 <link rel="modulepreload" href="assets/js/city.js">
 <link rel="modulepreload" href="assets/js/map.js">
-<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js">
+<link rel="modulepreload" href="assets/vendor/three.module.min.js">
 <link rel="preload" href="assets/fonts/dela-gothic-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
 <link rel="stylesheet" href="assets/css/site.css">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Person","name":"Hilmy Hafizh","jobTitle":"Web Developer","url":"https://marlblue.github.io/Portfolio/","knowsAbout":["React","Next.js","TypeScript","Tailwind CSS","Sanity","Supabase"],"sameAs":["https://github.com/Marlblue","https://linkedin.com/in/hilmy-hafizh-04a0493a2"]}</script>
 </head>
 <body>
 <div class="loader" id="loader" role="status">
@@ -46,7 +47,7 @@ document.documentElement.classList.add("loading");setTimeout(()=>document.docume
 
 <header class="nav" id="nav">
   <div class="chip links"><nav aria-label="Primary" style="height:100%"><ul>
-      <li><a href="#about">About</a></li>
+      <li class="wide"><a href="#about">About</a></li>
       <li><a href="#work">Work</a></li>
       <li><a href="#contact">Contact</a></li>
     </ul></nav>
@@ -54,50 +55,52 @@ document.documentElement.classList.add("loading");setTimeout(()=>document.docume
   <div class="nav-right">
     <div class="chip"><button class="sound" type="button" aria-pressed="false" aria-label="Sound"><svg width="22" height="20" viewBox="0 0 26 24" aria-hidden="true"><path d="M3 9v6h4l6 5V4L7 9Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path class="waves" d="M17 8.5a5 5 0 0 1 0 7M20 5.500a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"/><path class="mute" d="m17 9 6 6m0-6-6 6" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"/></svg></button></div>
     <div class="chip"><button class="play-open" type="button" id="playOpen" aria-label="Play as the cat"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor"><ellipse cx="5" cy="11" rx="2.2" ry="2.9"/><ellipse cx="9.6" cy="6.4" rx="2.2" ry="3"/><ellipse cx="14.4" cy="6.4" rx="2.2" ry="3"/><ellipse cx="19" cy="11" rx="2.2" ry="2.9"/><path d="M12 11.5c3 0 5.5 3.200 5.500 5.700 0 2-1.500 2.800-3 2.800-1 0-1.600-.4-2.500-.4s-1.500.4-2.500.4c-1.500 0-3-.8-3-2.800 0-2.500 2.500-5.700 5.500-5.700Z"/></g></svg><span>Play as the cat</span></button></div>
-    <div class="chip"><a href="mailto:hilmyhafizh938@gmail.com" aria-label="Email Hilmy"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zM3.5 6.5 12 13l8.5-6.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></svg></a></div>
+    <div class="chip wide"><a href="mailto:hilmyhafizh938@gmail.com" aria-label="Email Hilmy"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zM3.5 6.5 12 13l8.5-6.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></svg></a></div>
   </div>
 </header>
 
 <main id="main">
   <section class="hero" id="top" data-stop="hero" aria-label="Intro">
     <h1 class="name sub big"><span>Hilmy</span><span>Hafizh</span></h1>
-    <p class="role sub">Website developer</p>
+    <p class="role sub">Web Developer</p>
+    <p class="facts sub">React, Next.js and TypeScript.</p>
     <div class="actions"><a class="btn go" href="#work">See the work</a><button class="btn play-hero" type="button" id="playHero"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor"><ellipse cx="5" cy="11" rx="2.2" ry="2.9"/><ellipse cx="9.6" cy="6.4" rx="2.2" ry="3"/><ellipse cx="14.4" cy="6.4" rx="2.2" ry="3"/><ellipse cx="19" cy="11" rx="2.2" ry="2.9"/><path d="M12 11.5c3 0 5.5 3.200 5.500 5.700 0 2-1.500 2.800-3 2.800-1 0-1.600-.4-2.500-.4s-1.500.4-2.500.4c-1.500 0-3-.8-3-2.800 0-2.500 2.500-5.700 5.500-5.700Z"/></g></svg>Play as the cat</button></div>
   </section>
 
   <section class="about" id="about" data-stop="sea" aria-label="About">
-    <h2 class="statement sub big">I design and build websites, and I sweat the small <em>details</em> most people skip.</h2>
-    <p class="more sub">I handle the whole job, from the first layout to the live domain, and I stay around after launch.</p>
+    <h2 class="statement sub big">I build websites, and I sweat the small <em>details</em> most people skip.</h2>
+    <p class="more sub">I was the only developer on all six sites in this town, from layout to deployment and the fixes after launch.</p>
   </section>
 
   <section id="work" aria-label="Work">
+    <h2 class="vh">Work</h2>
     <ul class="projects">
-      <li class="project" data-stop="shop0"><article class="card"><h3 class="sub big">Sekolah Digital Bisnis Indonesia</h3><p class="sub">Company site and course store, plus bootcamp tickets with QR check-in and certificates.</p><a class="btn go" href="https://sekolahdigitalbisnis.com" target="_blank" rel="noopener">sekolahdigitalbisnis.com<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></a></article></li>
-      <li class="project" data-stop="shop1"><article class="card"><h3 class="sub big">Kalih Signature</h3><p class="sub">Cafe and coworking space in Tegal, with table reservations.</p><a class="btn go" href="https://kalihcoffee.com" target="_blank" rel="noopener">kalihcoffee.com<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></a></article></li>
-      <li class="project" data-stop="shop2"><article class="card"><h3 class="sub big">Nawwaf &amp; Friends</h3><p class="sub">Arabian restaurant in Bogor. Customers order delivery through WhatsApp.</p><a class="btn go" href="https://nawwafresto.com" target="_blank" rel="noopener">nawwafresto.com<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></a></article></li>
-      <li class="project" data-stop="shop3"><article class="card"><h3 class="sub big">PT Arasi Nusantara Perkasa</h3><p class="sub">Company profile for a machining and fabrication firm in Cikarang. Rebuilt from static HTML.</p><a class="btn go" href="https://arasinusa.co.id" target="_blank" rel="noopener">arasinusa.co.id<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></a></article></li>
-      <li class="project" data-stop="shop4"><article class="card"><h3 class="sub big">Empat Saudara Farma</h3><p class="sub">Online pharmacy with a catalog, cart, checkout and an admin panel for products.</p><a class="btn go" href="https://empatsaudarafarma.com" target="_blank" rel="noopener">empatsaudarafarma.com<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></a></article></li>
-      <li class="project" data-stop="shop5"><article class="card"><h3 class="sub big">NathanMerch</h3><p class="sub">Custom merch catalog for a Jakarta company. Orders go through WhatsApp.</p><a class="btn go" href="https://nathanmerch.id" target="_blank" rel="noopener">nathanmerch.id<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></a></article></li>
+      <li class="project" data-stop="shop0"><article class="card"><h3 class="sub big">Sekolah Digital Bisnis Indonesia</h3><img class="shot" src="assets/work/sdbi.webp" width="1040" height="650" alt="Sekolah Digital Bisnis Indonesia homepage" loading="lazy" decoding="async"><p class="sub">Course store with Midtrans payments, and bootcamp tickets with QR check-in.</p><p class="stack sub">Next.js · Supabase · Midtrans · Sanity</p><a class="btn go" href="https://sekolahdigitalbisnis.com" target="_blank" rel="noopener">sekolahdigitalbisnis.com<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></a></article></li>
+      <li class="project" data-stop="shop1"><article class="card"><h3 class="sub big">Kalih Signature</h3><img class="shot" src="assets/work/kalih.webp" width="1040" height="650" alt="Kalih Signature homepage" loading="lazy" decoding="async"><p class="sub">Cafe site with a blog, and enquiry forms that save to Google Sheets.</p><p class="stack sub">Next.js · Sanity · Apps Script · Tailwind</p><a class="btn go" href="https://kalihcoffee.com" target="_blank" rel="noopener">kalihcoffee.com<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></a></article></li>
+      <li class="project" data-stop="shop2"><article class="card"><h3 class="sub big">Nawwaf &amp; Friends</h3><img class="shot" src="assets/work/nawwaf.webp" width="1040" height="650" alt="Nawwaf &amp; Friends homepage" loading="lazy" decoding="async"><p class="sub">Restaurant menu with search, and a cart that writes the WhatsApp order.</p><p class="stack sub">Next.js · Sanity · Tailwind · Playwright</p><a class="btn go" href="https://nawwafresto.com" target="_blank" rel="noopener">nawwafresto.com<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></a></article></li>
+      <li class="project" data-stop="shop3"><article class="card"><h3 class="sub big">PT Arasi Nusantara Perkasa</h3><img class="shot" src="assets/work/arasi.webp" width="1040" height="650" alt="PT Arasi Nusantara Perkasa homepage" loading="lazy" decoding="async"><p class="sub">Machining company site, rebuilt from static HTML, with a product catalogue.</p><p class="stack sub">Next.js · Sanity · Tailwind · Playwright</p><a class="btn go" href="https://arasinusa.co.id" target="_blank" rel="noopener">arasinusa.co.id<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></a></article></li>
+      <li class="project" data-stop="shop4"><article class="card"><h3 class="sub big">Empat Saudara Farma</h3><img class="shot" src="assets/work/farma.webp" width="1040" height="650" alt="Empat Saudara Farma homepage" loading="lazy" decoding="async"><p class="sub">Online pharmacy with a catalogue, cart, checkout and an admin panel.</p><p class="stack sub">Next.js · PostgreSQL · Prisma · Tailwind</p><a class="btn go" href="https://empatsaudarafarma.com" target="_blank" rel="noopener">empatsaudarafarma.com<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></a></article></li>
+      <li class="project" data-stop="shop5"><article class="card"><h3 class="sub big">NathanMerch</h3><img class="shot" src="assets/work/nathan.webp" width="1040" height="650" alt="NathanMerch product gallery" loading="lazy" decoding="async"><p class="sub">Merchandise catalogue with category filters and a WhatsApp enquiry per product.</p><p class="stack sub">Next.js · React · Tailwind · Vercel</p><a class="btn go" href="https://nathanmerch.id" target="_blank" rel="noopener">nathanmerch.id<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></a></article></li>
     </ul>
   </section>
 
   <section class="contact" id="contact" data-stop="station" aria-labelledby="contactTitle">
-    <h2 class="sub big" id="contactTitle"><span>Got a</span><span>project?</span></h2>
+    <h2 class="sub big" id="contactTitle"><span>Let’s</span><span>talk.</span></h2>
     <div class="actions">
       <a class="btn go" href="mailto:hilmyhafizh938@gmail.com"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zM3.5 6.5 12 13l8.5-6.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></svg>hilmyhafizh938@gmail.com</a>
       <a class="btn" href="https://linkedin.com/in/hilmy-hafizh-04a0493a2" target="_blank" rel="noopener">LinkedIn</a>
       <a class="btn" href="https://github.com/Marlblue" target="_blank" rel="noopener">GitHub</a>
     </div>
-    <footer><span>© 2026 Hilmy Hafizh</span><a href="#top">Back to morning</a></footer>
+    <footer><span>© 2026 Hilmy Hafizh</span><a href="#top" aria-label="Back to top">Back</a></footer>
   </section>
 </main>
 
 <div class="meow" id="meow" aria-hidden="true">Nyaa!</div>
 <div class="meow talk" id="talk" role="status"></div>
 
-<div class="play" id="play" role="dialog" aria-modal="true" aria-label="Play as the cat">
-  <div class="hud"><div class="chip score"><svg width="26" height="18" viewBox="0 0 30 20" aria-hidden="true"><path d="M20 10 28 3v14ZM2 10c4-9 15-9 19 0-4 9-15 9-19 0Z" fill="#e59a3c" stroke="#18204a" stroke-width="2" stroke-linejoin="round"/><circle cx="8" cy="8.500" r="1.500" fill="#18204a"/></svg><span aria-live="polite" id="score">0 / 20</span></div>
-  <div class="chip job" id="job" hidden><b></b><span></span></div>
+<div class="play" id="play" role="dialog" aria-modal="true" aria-label="Play as the cat" aria-describedby="tip">
+  <div class="hud"><div class="chip score"><svg width="26" height="18" viewBox="0 0 30 20" aria-hidden="true"><path d="M20 10 28 3v14ZM2 10c4-9 15-9 19 0-4 9-15 9-19 0Z" fill="#e59a3c" stroke="#18204a" stroke-width="2" stroke-linejoin="round"/><circle cx="8" cy="8.500" r="1.500" fill="#18204a"/></svg><span class="vh">Taiyaki found: </span><span aria-live="polite" id="score">0 / 20</span></div>
+  <div class="chip job" id="job" hidden><b></b><span aria-live="polite"></span></div>
   <div class="hud-right"><div class="chip"><button class="sound" type="button" aria-pressed="false" aria-label="Sound"><svg width="22" height="20" viewBox="0 0 26 24" aria-hidden="true"><path d="M3 9v6h4l6 5V4L7 9Z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path class="waves" d="M17 8.5a5 5 0 0 1 0 7M20 5.500a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"/><path class="mute" d="m17 9 6 6m0-6-6 6" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round"/></svg></button></div><button class="btn" type="button" id="playClose">Exit</button></div></div>
   <a class="btn go site" id="site" target="_blank" rel="noopener" hidden><span></span><kbd>Enter</kbd></a>
   <button class="btn site" id="home" type="button" hidden>Back to town</button>
@@ -109,7 +112,7 @@ document.documentElement.classList.add("loading");setTimeout(()=>document.docume
   <button class="btn jump" id="jump" type="button">Jump</button>
   <p class="tip" id="tip">Arrow keys or WASD to walk, Shift to run, Space to jump, E to ride or go indoors, M for the map. Six parcels, six shops: follow the yellow light.</p>
   <div class="bye" id="bye" role="dialog" aria-labelledby="byeTitle" hidden>
-    <p class="sub big" id="byeTitle">Got a project?</p>
+    <p class="sub big" id="byeTitle">Let’s talk.</p>
     <div><a class="btn go" id="byeMail" href="mailto:hilmyhafizh938@gmail.com">Email me</a><button class="btn" type="button" id="byeStay">Keep playing</button></div>
   </div>
   <div class="pack" id="pack" tabindex="-1" role="status" hidden>
@@ -134,7 +137,7 @@ document.documentElement.classList.add("loading");setTimeout(()=>document.docume
   </div>
 </div>
 
-<script src="https://unpkg.com/lenis@1.1.13/dist/lenis.min.js" defer></script>
+<script src="assets/vendor/lenis.min.js" defer></script>
 <script type="module" src="assets/js/site.js" onerror="document.documentElement.classList.remove('loading')"></script>
 </body>
 </html>

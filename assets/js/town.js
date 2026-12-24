@@ -1,7 +1,7 @@
 /* A small seaside town, drawn entirely in code.
    x runs along the street, +z comes towards the camera, y is up.
    The camera travels along x as the page scrolls, and the day passes with it. */
-import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"; // full address, so it can be preloaded safely
+import * as THREE from "../vendor/three.module.min.js"; // r170, kept here so no outside server can hold up the page
 import { createRides } from "./rides.js";
 import { createCourier } from "./courier.js";
 import { buildCity, buildRoom, cityHeight, nearRoad, ROOM } from "./city.js";
@@ -182,7 +182,7 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
   renderer.debug.checkShaderErrors = false; // asking for errors makes the page wait on every shader
   /* phones: a lighter shadow filter, shadows redrawn every other frame, and in the open town a nearer horizon */
   const touch = matchMedia("(pointer:coarse)").matches, FAR = 175;
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = touch ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = touch ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = !touch;
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0xa9dcfb, 46, 300);
   const camera = new THREE.PerspectiveCamera(35, 1, .5, 600);
@@ -530,7 +530,7 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
   }
 
   await breathe();
-  scene.add(T.tiles(toon, ink)); scene.add(G.tiles(toon, null, {cast:false}));
+  scene.add(T.tiles(toon, ink)); scene.add(G.tiles(toon, null, {cast:false})); T = new Batch(); G = new Batch(T.faces); // the graphics card has it now; free about 40 MB of build lists
 
   await breathe();
   /* glass: sky by day, lit rooms by night, switching on one at a time */
@@ -932,6 +932,8 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
   }
   const use = () => { if(passing || me.down || hold) return; if(!me.ride && doorway && !(rides?.near() && !me.inside && Math.hypot(rides.near().x - me.x, rides.near().z - me.z) < Math.hypot(doorway.x - me.x, doorway.z - me.z))) pass(); else rides?.use(); }; rideBtn.addEventListener("click", () => { use(); document.getElementById("playClose").focus({preventScroll:true}); });
   ["pointerup", "pointercancel"].forEach(n => addEventListener(n, e => { if(e.pointerId === ptr.id) ptr.down = false; if(e.pointerId === eye.id){ eye.on = false; eye.id = -1; } }));
+  // browsers only send a click for the first finger; with a thumb on the stick, buttons need this
+  addEventListener("pointerup", e => { if(playing && e.pointerType === "touch" && !e.isPrimary) e.target.closest?.("#play button:not(#jump), #play a")?.click(); });
   const keys = {}; addEventListener("keyup", e => keys[e.code] = false); addEventListener("blur", () => { for(const k in keys) keys[k] = false; });
   addEventListener("keydown", e => { if(!playing) return; if(rides?.map.open){ if(e.code === "KeyM" && !e.repeat) rides.map.show(false); return; } if(e.code === "KeyM" && !e.repeat){ for(const k in keys) keys[k] = false; ptr.down = false; rides?.map.show(true); return; } if(e.code === "KeyE" && !e.repeat) use(); keys[e.code] = true; if(e.code.startsWith("Arrow") || (e.code === "Space" && document.activeElement?.id !== "playClose")) e.preventDefault(); });
   // the exit button has focus while playing; space still means jump
@@ -1030,7 +1032,7 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
     raf = requestAnimationFrame(tick);
     if(document.hidden) { last = now; return; }
     if(eco.on && !rides?.map.open) pace(now - last); if(eco.level || touch) renderer.shadowMap.needsUpdate = !(tock = !tock);
-    const dt = clamp((now - last)/1000, 0, .05); last = now; clock += dt; const t = reduce ? 8.6 : clock;
+    const dt = clamp((now - last)/1000, .001, .05); last = now; clock += dt; const t = reduce ? 8.6 : clock;
 
     /* scroll position to camera, hour and cat */
     const pr = progress(), i = Math.min(stops.length - 2, Math.floor(pr)), f = clamp(pr - i, 0, 1), a = stops[i], b = stops[i + 1];
@@ -1164,7 +1166,7 @@ export async function createTown({canvas, progress, reduce, urls, projects = [],
     if((tileT = (tileT + 1) % 8) === 0) for(const m of TILES){ const b = m.geometry.boundingSphere, d = Math.hypot(b.center.x - camera.position.x, b.center.z - camera.position.z) - b.radius; m.children[0].visible = d < (playing ? touch ? 60 : 95 : 220); if(touch) m.visible = !playing || d < FAR; }
     if(touch && tileT === 2){ for(const m of PLAIN){ const b = m.geometry.boundingSphere; m.visible = !playing || Math.hypot(b.center.x - camera.position.x, b.center.z - camera.position.z) - b.radius < FAR; } cityGroup.visible = !playing || camera.position.x > 285 - FAR; } // all of it already lost in the haze
     if(tileT === 4) for(const m of specks) m.visible = !playing || Math.hypot(m.position.x - camera.position.x, m.position.z - camera.position.z) < m.userData.seen;
-    renderer.render(scene, camera);
+    if(!rides?.map.open) renderer.render(scene, camera); // the full map covers everything
   }
   /* Before anyone sees it: compile the shaders off the main thread, then send the town to the graphics card piece by piece. */
   camera.position.copy(stops[0].p); camera.lookAt(stops[0].l);

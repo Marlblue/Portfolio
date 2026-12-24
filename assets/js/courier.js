@@ -44,7 +44,7 @@ export function createCourier({THREE, scene, toon, ink, Batch, box, ball, M, C, 
     visible(on){ root.visible = load.visible = on; },
     reset(){ shops.forEach(s => Object.assign(s, {open:0, done:false})); parcels.forEach(p => p.visible = true); sent = 0; now = null; show = 0; flying.visible = false; paper.list = []; sparks.list = []; },
     /* from: where the cat is. The parcel hops to the door, then the shutter goes up. */
-    deliver(i, from){ parcels[sent++].visible = false; shops[i].done = true; now = {i, t:0, from}; },
+    deliver(i, from){ parcels[sent++].visible = false; shops[i].done = true; if(now) shops[now.i].opening = true; now = {i, t:0, from}; },
     spark(x, y, z, c){ if(!reduce) add(sparks, {x, y, z, vx:(Math.random() - .5)*5, vy:1.5 + Math.random()*3, vz:(Math.random() - .5)*5, r:0, spin:0, life:.35 + Math.random()*.25, fade:.3, size:.22, c}); },
     finale(x, z){ show = reduce ? 0 : 14; sky = [x, z]; burstT = .3; },
     update(dt, t, speed, onSound){

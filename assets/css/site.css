@@ -25,7 +25,9 @@ html.lenis,html.lenis body{height:auto}
 .lenis.lenis-smooth{scroll-behavior:auto!important}
 /* not while loading: hiding the scrollbar there makes the page jump left when it comes back */
 .lenis.lenis-stopped:not(.loading){overflow:hidden}
-body{margin:0;background:linear-gradient(#1766d6,#55b0f3 60%,#cdf0ff) fixed;color:var(--ink);font:500 1.0625rem/1.6 var(--body);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+body{margin:0;color:var(--ink);font:500 1.0625rem/1.6 var(--body);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+/* a fixed layer, because iPhones stretch a fixed body background over the whole page */
+body::before{content:"";position:fixed;inset:0;z-index:-1;background:linear-gradient(#1766d6,#55b0f3 60%,#cdf0ff)}
 ::selection{background:var(--sun);color:var(--ink)}
 a{color:inherit;text-underline-offset:.22em;text-decoration-thickness:2px}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
@@ -34,7 +36,7 @@ h1,h2,h3,p{margin:0}
 svg{display:block;flex:none}
 
 /* the town sits behind everything; content lets clicks fall through to it */
-.world{position:fixed;inset:0;width:100%;height:100%;display:block;opacity:0;transition:opacity .9s var(--ease)}
+.world{-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;position:fixed;inset:0;width:100%;height:100%;display:block;opacity:0;transition:opacity .9s var(--ease)}
 .ready .world{opacity:1}
 main{position:relative;z-index:1;pointer-events:none}
 main a,main button{pointer-events:auto}
@@ -63,55 +65,70 @@ main a,main button{pointer-events:auto}
 .loader.open .l-lamp{animation:none;opacity:0}
 .loader.open{opacity:0;transition:opacity .5s ease .55s}
 
+/* sound and play belong to the town: no town, no buttons */
+:root:not(.ready) :is(.nav-right .chip:has(.sound),.nav-right .chip:has(.play-open),.play-hero){display:none}
+/* nothing behind the barrier can take focus */
+.loading:not(:has(.loader.open)) :is(.nav,main){visibility:hidden}
+main section:focus{outline:0;box-shadow:none}
+
 /* nav */
 .nav{position:fixed;inset:0 0 auto;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:.75rem;padding:1rem var(--pad);pointer-events:none}
 .nav>*{pointer-events:auto}
-.chip{display:flex;align-items:center;background:var(--paper);border:var(--line);border-radius:12px;height:46px;overflow:hidden}
+.chip{display:flex;align-items:center;background:var(--paper);border:var(--line);border-radius:12px;height:49px;overflow:hidden}
 .chip ul{display:flex;list-style:none;margin:0;padding:0;height:100%}
 .chip li{height:100%}
 .chip ul a,.chip button,.chip>a{display:flex;align-items:center;gap:.5rem;height:100%;padding:0 1rem;font-weight:700;font-size:.98rem;text-decoration:none;transition:background .25s,color .25s}
-.chip a:hover,.chip button:hover{background:var(--sun)}
+@media (hover:hover){.chip a:hover,.chip button:hover{background:var(--sun)}}
 .chip :focus-visible{outline-offset:-5px;outline-color:var(--sky);box-shadow:none}
 .nav-right{display:flex;gap:.6rem;margin-left:auto}
 
 /* buttons */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:.6rem;min-height:52px;padding:.6rem 1.35rem;border:var(--line);border-radius:12px;background:var(--paper);font-weight:900;font-size:1.05rem;line-height:1.2;text-decoration:none;transition:background .25s,color .25s,transform .4s var(--ease)}
 .btn.go{background:var(--sun)}
-.btn:hover{background:var(--ink);color:#fff;transform:translateY(-2px)}
+@media (hover:hover){.btn:hover{background:var(--ink);color:#fff;transform:translateY(-2px)}}
 .btn:active{transform:translateY(1px)}
 
 /* sections */
-.hero{height:100svh;min-height:560px;padding:0 var(--pad) clamp(1.5rem,5vh,3.5rem);display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start}
+.hero{height:100vh;height:100svh;min-height:560px;padding:0 var(--pad) clamp(1.5rem,5vh,3.5rem);display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start}
 .name{font:400 min(17vw,24vh)/.98 var(--display);text-transform:uppercase;margin-bottom:auto;padding-top:13vh}
 .name span{display:block}
 .ready .name{opacity:0}
 .role{font:400 clamp(1.5rem,2.7vw,2.5rem)/1.15 var(--display)}
+.facts{max-width:44ch;margin-top:.6rem;font-weight:700;font-size:clamp(1.05rem,1.4vw,1.35rem);line-height:1.4}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .actions{display:flex;flex-wrap:wrap;gap:.75rem;margin-top:1.1rem}
 
-.about{min-height:130svh;padding:0 var(--pad);display:flex;flex-direction:column;justify-content:center}
+.about{min-height:130vh;min-height:130svh;padding:0 var(--pad);display:flex;flex-direction:column;justify-content:center}
 .statement{max-width:19ch;font:400 clamp(2rem,5vw,4.75rem)/1.16 var(--display);letter-spacing:-.015em;text-wrap:balance}
 .statement em{font-style:normal;color:var(--sun)}
-.about .more{max-width:36ch;margin-top:1.75rem;font-weight:900;font-size:clamp(1.15rem,1.6vw,1.45rem);line-height:1.5}
+.about .more{max-width:42ch;margin-top:1.75rem;font-weight:900;font-size:clamp(1.15rem,1.6vw,1.45rem);line-height:1.5}
 
 .projects{list-style:none;margin:0;padding:0}
-.project{min-height:105svh;padding:0 var(--pad);display:flex;align-items:center}
+.project{min-height:105vh;min-height:105svh;padding:0 var(--pad);display:flex;align-items:center}
 /* a subtitle, not a box: it stays put while the town moves, and shows only at its own building */
-.card{max-width:34rem}
+.card{max-width:25rem;display:flex;flex-direction:column;align-items:flex-start}
+.shot{order:-1;display:block;width:clamp(280px,25vw,360px);height:auto;aspect-ratio:16/10;object-fit:cover;object-position:top;border:var(--line);border-radius:12px;margin-bottom:.9rem;background:var(--paper)}
 .card h3{font:400 clamp(1.7rem,2.9vw,2.8rem)/1.1 var(--display);letter-spacing:-.01em;text-wrap:balance}
-.card p{margin:.6rem 0 1rem;font-weight:900;font-size:clamp(1.1rem,1.5vw,1.5rem);line-height:1.4;text-wrap:balance}
+.card p{margin:.5rem 0 0;font-weight:900;font-size:clamp(1.05rem,1.25vw,1.25rem);line-height:1.4;text-wrap:pretty}
+.card .stack{margin:.55rem 0 .9rem;font-size:1rem}
+/* the facts people scan for get a solid plate, so no scenery shows through them */
+.stack,.facts{width:fit-content;background:var(--ink);color:#fff;-webkit-text-stroke:0;border-radius:8px;padding:.2rem .7rem}
 .ready .card{position:fixed;left:var(--pad);bottom:clamp(1.5rem,5vh,3.25rem);opacity:0;translate:0 10px;pointer-events:none;transition:opacity .22s,translate .5s var(--ease)}
 .ready .card.on{opacity:1;translate:0 0;transition-delay:.08s}
 .ready .card a{pointer-events:none}
 .ready .card.on a{pointer-events:auto}
 
-.contact{min-height:100svh;padding:16vh var(--pad) 1.4rem;display:flex;flex-direction:column;align-items:flex-start}
+.contact{min-height:100vh;min-height:100svh;padding:16vh var(--pad) 1.4rem;display:flex;flex-direction:column;align-items:flex-start}
 .contact h2{font:400 clamp(2.9rem,9vw,8.5rem)/1.04 var(--display);letter-spacing:-.02em}
 .contact h2 span{display:block}
 .contact .actions{margin-top:2.6rem}
 .contact .btn{font-size:clamp(1rem,1.5vw,1.25rem)}
-footer{margin-top:auto;align-self:stretch;display:flex;flex-wrap:wrap;justify-content:space-between;gap:.5rem 1.5rem;font-weight:700;padding-top:3rem}
+footer{margin-top:auto;align-self:stretch;display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:.5rem 1.5rem;font-weight:700;padding-top:3rem}
 footer>*{background:var(--ink);color:#fff;border-radius:8px;padding:.25rem .7rem;text-decoration:none}
-footer a:hover{background:var(--sun);color:var(--ink)}
+@media (hover:hover){footer a:hover{background:var(--sun);color:var(--ink)}}
+
+footer a{display:flex;align-items:center;min-height:44px}
+.lost .name{opacity:1!important}
 
 /* the cat talks */
 .meow{position:fixed;left:0;top:0;z-index:5;background:#fff;border:var(--line);border-radius:14px;padding:.25rem .8rem;font-weight:900;pointer-events:none;opacity:0;transition:opacity .2s;white-space:nowrap}
@@ -136,7 +153,7 @@ footer a:hover{background:var(--sun);color:var(--ink)}
 .stick.on{opacity:1}
 .stick.run{border-color:var(--sun)}
 .stick.run i{background:var(--sun)}
-.score{padding:0 1rem;gap:.6rem;font-weight:900;font-variant-numeric:tabular-nums}
+.score{flex:none;white-space:nowrap;padding:0 1rem;gap:.6rem;font-weight:900;font-variant-numeric:tabular-nums}
 .tip{position:absolute;left:50%;bottom:2rem;transform:translateX(-50%);width:max-content;max-width:min(560px,100vw - 660px);background:var(--paper);border:var(--line);border-radius:12px;padding:.6rem 1.1rem;font-weight:700;text-align:center}
 .tip[hidden],.site[hidden]{display:none}
 .site{position:absolute;left:50%;top:1rem;transform:translateX(-50%);min-height:46px;pointer-events:auto}
@@ -172,7 +189,7 @@ footer a:hover{background:var(--sun);color:var(--ink)}
 @keyframes p-in{from{transform:translateX(-101%)}}
 .pack>p{position:absolute;inset:8svh 1rem auto;text-align:center;font:400 clamp(1.6rem,4.4vw,3.8rem)/1.1 var(--display)}
 .pack i{display:block;position:absolute}
-.p-road{position:absolute;inset:auto 0 0;height:17svh;background:#737b98;border-top:4px solid var(--ink)}
+.p-road{position:absolute;inset:auto 0 0;height:17vh;height:17svh;background:#737b98;border-top:4px solid var(--ink)}
 .p-road i{left:0;top:52%;width:calc(100% + 180px);height:8px;background:repeating-linear-gradient(90deg,#fff 0 90px,transparent 90px 180px);animation:p-road .8s linear infinite}
 @keyframes p-road{to{transform:translateX(-180px)}}
 .p-cat{position:absolute;left:50%;bottom:12svh;height:min(64svh,540px,112vw);aspect-ratio:320/420;transform:translateX(-50%)}
@@ -212,23 +229,30 @@ footer a:hover{background:var(--sun);color:var(--ink)}
   .play-hero,.stick{display:flex}
   .play,.play *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
   .play .btn,.play button{touch-action:manipulation}
-  .playing{overscroll-behavior:none}
+  .playing{overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
   .btn:active,.jump:active{background:var(--sun)}
 }
-@media (max-width:1240px){.site{top:4.6rem}}
+@media (max-width:1480px){.site{top:4.6rem}}
 @media (max-width:860px){
-  .links{display:none}
+  .wide{display:none!important}
+  .chip ul a{padding:0 .8rem}
   .nav{padding-block:calc(.75rem + var(--top)) .75rem}
   .play-open span{display:none}
   .play-open::after{content:"Play"}
-  .chip .play-open{background:var(--sun)}
   .name{font-size:17.5vw;padding-top:6rem}
   .hero{padding-bottom:calc(1.5rem + var(--low))}
-  .project{min-height:100svh}
+  .project{min-height:100vh;min-height:100svh}
   .ready .card{right:var(--pad);bottom:calc(clamp(1.1rem,3.5svh,2rem) + var(--low))}
   .chip .sound,.chip .play-open,.nav-right .chip>a{padding:0 .72rem}
   .nav-right{gap:.45rem}
   .contact .btn{overflow-wrap:anywhere}
+  .card{display:grid;grid-template-columns:min(38vw,150px) 1fr;column-gap:.8rem;max-width:none;justify-items:start}
+  .card h3,.card .stack,.card .btn{grid-column:1/-1}
+  .shot{order:0;width:100%;margin:.6rem 0 0;border-radius:9px}
+  .card p{font-size:1rem;line-height:1.35}
+  .card .stack{font-size:.95rem;margin:.55rem 0 .7rem}
+  .facts{font-size:1rem}
+  .hero .play-hero{display:none}
   .hero .actions{gap:.6rem}
   .hero .btn{padding-inline:1.05rem}
   /* playing: what to do on top, map and catch under it, thumbs at the bottom, and nothing in between */
@@ -252,6 +276,8 @@ footer a:hover{background:var(--sun);color:var(--ink)}
   /* the shop's link sits above the stick, clear of its sign */
   .site,.site:hover{left:var(--pad);top:auto;bottom:calc(11.4rem + var(--low));transform:none;padding-inline:1rem;font-size:1rem}
 }
+/* short phones: keep the title off the cat */
+@media (max-width:860px) and (max-height:720px){.card h3{font-size:1.4rem}.card .btn{min-height:46px}.ready .card{bottom:calc(.8rem + var(--low))}}
 @media (max-width:380px){.job{gap:.45rem;padding:0 .6rem}.job b{font-size:.9rem}.job span{font-size:.78rem}}
 /* a phone held sideways: wide but very short */
 @media (orientation:landscape) and (max-height:500px){
@@ -260,8 +286,9 @@ footer a:hover{background:var(--sun);color:var(--ink)}
   .role{font-size:1.35rem}
   .hero .actions{margin-top:.6rem}
   .statement{font-size:1.9rem}
-  .card{max-width:min(34rem,42vw)}
-  .card h3{font-size:1.45rem}
+  .card{display:block;max-width:min(34rem,42vw)}
+  .shot,.facts{display:none}
+  .card h3{font-size:1.45rem;text-wrap:balance;max-width:16rem}
   .card p{font-size:1rem;margin:.4rem 0 .7rem}
   .ready .card{bottom:1rem;right:auto}
   .contact{padding-top:5rem}
@@ -281,3 +308,30 @@ footer a:hover{background:var(--sun);color:var(--ink)}
   .tip{top:auto;bottom:calc(.9rem + var(--low));max-width:min(420px,calc(100vw - 2*var(--pad) - 300px));font-size:.95rem;line-height:1.35}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+/* very short phones: words first, no thumbnail */
+@media (max-width:860px) and (max-height:600px){.shot{display:none}.card p{grid-column:1/-1}}
+@media (max-width:340px){.chip ul a{padding:0 .5rem}}
+/* about: the sentence sits on clouds, so it gets the same plate as the facts */
+.about .more{width:fit-content;max-width:min(46ch,100%);background:var(--ink);-webkit-text-stroke:0;border-radius:12px;padding:.75rem 1.1rem;font-weight:700;text-wrap:pretty}
+/* wide screens: the screenshot hangs like a sign, with one caption plate of the same width */
+@media (min-width:861px) and (min-height:501px){
+  .card{--w:clamp(280px,min(25vw,46vh),520px);max-width:max(25rem,var(--w))}
+  .shot{width:var(--w);margin-bottom:1rem;box-shadow:7px 7px 0 rgb(24 32 74/.45)}
+  .card p:not(.stack){width:var(--w);background:var(--ink);-webkit-text-stroke:0;border-radius:10px 10px 0 0;padding:.6rem .75rem .15rem;font-size:clamp(1rem,1.15vw,1.25rem);font-weight:700}
+  .card .stack{width:var(--w);margin-top:0;border-radius:0 0 10px 10px;padding:.1rem .75rem .6rem;color:#bfe4fb;font-size:clamp(.9rem,1vw,1.05rem)}
+}
+/* tablets: screenshot on the left, words on the right */
+@media (min-width:600px) and (max-width:860px) and (min-height:721px){
+  .card{grid-template-columns:300px 1fr;column-gap:1.4rem;grid-template-rows:auto auto auto 1fr}
+  .shot{grid-column:1;grid-row:1/5;margin:0}
+  .card h3,.card p,.card .stack,.card .btn{grid-column:2}
+  .card h3{font-size:2.1rem}
+  .card p{font-size:1.15rem}
+}
+@media (forced-colors:active){.sub,.sub.big,.toast{-webkit-text-stroke:0}}
+/* zoomed in to 400%: the cards scroll like ordinary text */
+@media (max-width:480px) and (max-height:400px){
+  .project{padding-block:5rem 1rem}
+  .ready .card{position:static;opacity:1;translate:none;max-width:none}
+  .ready .card a{pointer-events:auto}
+}
