@@ -1,5 +1,7 @@
 /* The corner map and the big one (M). Painted once from the real ground and buildings, so both always agree with the world. */
-import { STREETS, BLOCKS, PLACES, WIDE, route } from "./city.js";
+import { STREETS, BLOCKS, WIDE, route } from "./city.js";
+import { PLACES } from "./places.js";
+import { createHints } from "./hints.js";
 const X0 = -260,
   Z0 = -150,
   WW = 820,
@@ -67,6 +69,7 @@ export function createMap({ surface, shore, solid, SEA, shops, me, clamp }) {
       r(p.x, -4.1, 9.4, 4.8, "#e2452f");
     });
   }
+  const hints = createHints(me);
   const mini = document.getElementById("map"),
     mg = mini.getContext("2d"),
     dlg = document.getElementById("atlas"),
@@ -80,7 +83,10 @@ export function createMap({ surface, shore, solid, SEA, shops, me, clamp }) {
     zoom = 1,
     cx = 130,
     cz = 15,
-    seen = {};
+    seen = {},
+    miniFit = false,
+    opener = null,
+    named = null; // the job the list was last marked for
   const spot = () => (me.inside ? [me.inside.door.x, me.inside.door.z] : [me.x, me.z]);
   const dot = (g, a, b, r, c, k = 3) => {
     g.beginPath();
@@ -91,7 +97,7 @@ export function createMap({ surface, shore, solid, SEA, shops, me, clamp }) {
     g.strokeStyle = INK;
     g.stroke();
   };
-  const arrow = (g, a, b, turn, r) => {
+  const arrow = (g, a, b, turn, r, c = "#e2452f", edge = "#fff") => {
     g.save();
     g.translate(a, b);
     g.rotate(turn);
@@ -103,9 +109,9 @@ export function createMap({ surface, shore, solid, SEA, shops, me, clamp }) {
     g.closePath();
     g.lineJoin = "round";
     g.lineWidth = r * 0.7;
-    g.strokeStyle = "#fff";
+    g.strokeStyle = edge;
     g.stroke();
-    g.fillStyle = "#e2452f";
+    g.fillStyle = c;
     g.fill();
     g.restore();
   };
@@ -139,14 +145,25 @@ export function createMap({ surface, shore, solid, SEA, shops, me, clamp }) {
     }
   };
 
+  /* The corner map is drawn at its real size, so a mark is as many pixels wide on a phone as on a desk. */
   function corner() {
     // turns with the camera; a rounded window like a dashboard satnav
+    if (!miniFit) {
+      const cw = mini.clientWidth,
+        d = Math.min(devicePixelRatio, 2);
+      if (!cw) return;
+      mini.width = cw * d;
+      mini.height = mini.clientHeight * d;
+      miniFit = true;
+    }
     const w = mini.width,
       h = mini.height,
-      k = ((me.ride ? 0.95 : 1.45) * w) / 520,
+      small = mini.clientWidth < 200,
+      u = w / mini.clientWidth,
+      k = ((me.ride ? 0.68 : 1) * (small ? 1.25 : 1.8) * u) / S,
       [px, pz] = spot(),
       ox = w / 2,
-      oy = h * 0.62,
+      oy = h * 0.68,
       turn = (me.inside ? Math.PI / 2 : me.yaw) - Math.PI / 2,
       ca = Math.cos(turn),
       sa = Math.sin(turn);
@@ -163,26 +180,66 @@ export function createMap({ surface, shore, solid, SEA, shops, me, clamp }) {
     mg.scale(k, k);
     mg.drawImage(paper, (X0 - px) * S, (Z0 - pz) * S);
     mg.restore();
-    line(mg, at, 9);
-    const pin = (x, z, f) => {
-      let [a, b] = at(x, z);
-      f(clamp(a, 24, w - 24), clamp(b, 34, h - 24));
+    line(mg, at, (small ? 3.4 : 4.5) * u);
+    if (!small)
+      seen.fish.forEach((f) => {
+        if (f.visible) dot(mg, ...at(f.userData.x, f.userData.z), 3 * u, "#f29a3a", 1.4 * u);
+      });
+    seen.rides.forEach((v) => {
+      if (v !== me.ride) dot(mg, ...at(v.x, v.z), (small ? 2.6 : 4) * u, "#fff", 1.5 * u);
+    });
+    // where to: a big mark, or an arrow on the rim when it lies outside
+    const pin = (x, z, f, c) => {
+      const [a, b] = at(x, z),
+        e = 13 * u,
+        i = clamp(a, e, w - e),
+        j = clamp(b, e, h - e);
+      if (Math.hypot(a - i, b - j) < 6 * u) f(i, j);
+      else arrow(mg, i, j, Math.atan2(b - j, a - i) + Math.PI / 2, 6.5 * u, c, INK);
     };
-    seen.fish?.forEach((f) => {
-      if (f.visible) dot(mg, ...at(f.userData.x, f.userData.z), 6, "#f29a3a");
-    });
-    seen.cars?.forEach((c) => dot(mg, ...at(c.x, c.z), 5, "#c3cadb"));
-    seen.rides?.forEach((v) => {
-      if (v !== me.ride) dot(mg, ...at(v.x, v.z), 8, "#fff");
-    });
-    pin(seen.job.to.x, seen.job.to.z, (a, b) => dot(mg, a, b, 13, "#ffc928", 5));
-    if (way) pin(...way, (a, b) => flag(mg, a, b, 13));
-    arrow(mg, ox, oy, me.inside ? 0 : me.yaw - me.face, 13);
+    const to = seen.job.to;
+    pin(to.x, to.z, (a, b) => dot(mg, a, b, (small ? 6 : 7.5) * u, "#ffc928", 2.8 * u), "#ffc928");
+    if (way) pin(...way, (a, b) => flag(mg, a, b, 7 * u), "#ff5f96");
+    arrow(mg, ox, oy, me.inside ? 0 : me.yaw - me.face, (small ? 6.5 : 7.5) * u);
+  }
+  /* The next stop is out of sight: an arrow at that side of the screen, turned the way to go. */
+  const point = document.getElementById("point"),
+    needle = point.firstElementChild;
+  let pointed = false,
+    side = "",
+    aimed = 999,
+    hue = "";
+  function pointer(gone) {
+    const to = seen.job.to,
+      tx = way ? way[0] : to.x,
+      tz = way ? way[1] : to.z,
+      far = Math.hypot(tx - me.x, tz - me.z);
+    let rel = 0,
+      on = false;
+    if (!gone && !me.inside && far > 7) {
+      // seen from the camera, which hangs back behind the cat
+      const back = me.dist * Math.cos(me.pitch),
+        x = tx - me.x + Math.cos(me.yaw) * back,
+        z = tz - me.z - Math.sin(me.yaw) * back,
+        wide = innerWidth / innerHeight,
+        half = Math.atan(Math.tan(((wide < 0.95 ? 34 : 27) * Math.PI) / 180) * wide);
+      rel = me.yaw - Math.atan2(-z, x);
+      rel = Math.atan2(Math.sin(rel), Math.cos(rel));
+      on = Math.abs(rel) > half * (pointed ? 0.86 : 1);
+    }
+    if (on !== pointed) point.hidden = !(pointed = on);
+    if (!on) return;
+    // straight behind, it stays on the side it was already showing
+    const now = Math.abs(rel) > 2.9 && side ? side : rel > 0 ? "right" : "left",
+      c = way ? "way" : "job";
+    if (now !== side) point.dataset.side = side = now;
+    if (c !== hue) point.dataset.to = hue = c;
+    if (Math.abs(rel - aimed) > 0.02) needle.style.transform = `rotate(${(aimed = rel).toFixed(2)}rad)`;
   }
   // an upright screen shows the island on end, east at the top, so all of it fits
-  const tall = () => big.height > big.width,
+  const tall = () => innerHeight > innerWidth,
     scale = () =>
-      (tall() ? Math.min(big.width / DD, (big.height * 0.78) / WW) : Math.min(big.width / WW, big.height / DD)) * zoom;
+      (tall() ? Math.min(big.width / DD, big.height / WW) : Math.min(big.width / WW, big.height / DD)) * 0.97 * zoom;
   const onBig = (x, z) => {
     const k = scale(),
       a = (x - cx) * k,
@@ -207,47 +264,158 @@ export function createMap({ surface, shore, solid, SEA, shops, me, clamp }) {
     if (tall()) bg.rotate(-Math.PI / 2);
     bg.drawImage(paper, 0, 0, WW * k, DD * k);
     bg.restore();
-    line(bg, onBig, 5 * dpr);
+    line(bg, onBig, 4.5 * dpr);
     seen.fish.forEach((f) => {
       if (f.visible) dot(bg, ...onBig(f.userData.x, f.userData.z), 4.5 * dpr, "#f29a3a", 1.5 * dpr);
     });
     seen.rides.forEach((v) => {
       if (v !== me.ride) dot(bg, ...onBig(v.x, v.z), 5.5 * dpr, "#fff", 1.8 * dpr);
     });
-    const px = 13 * dpr;
-    bg.font = `900 ${px}px "Zen Maru", sans-serif`;
+    const at = k / dpr, // screen pixels to a unit of island
+      px = 13 * dpr,
+      next = seen.job.to;
+    marks.length = 0;
+    walls.forEach((r) => marks.push(r));
+    const block = (a, b, w, h, to) => marks.push({ a, b, w, h, to });
+    // the six shops stand close together: spread their numbers along the street until they can be read, each on a stalk
+    const step = Math.max(shops[1].x - shops[0].x, 23 / at),
+      mid = (shops[0].x + shops[5].x) / 2,
+      r = 9.5 * dpr;
+    bg.lineCap = "round";
+    const heads = shops.map((p, i) => {
+      const foot = onBig(p.x, -4),
+        head = onBig(mid + (i - 2.5) * step, -4 - 30 / at);
+      bg.lineWidth = 2.5 * dpr;
+      bg.strokeStyle = INK;
+      bg.beginPath();
+      bg.moveTo(...foot);
+      bg.lineTo(...head);
+      bg.stroke();
+      return head;
+    });
     bg.textAlign = "center";
     bg.textBaseline = "middle";
     bg.lineJoin = "round";
-    const used = [];
-    const label = (t, x, z, up) => {
-      let [a, b] = onBig(x, z);
-      b += up * dpr;
-      const q = bg.measureText(t).width / 2 + 4 * dpr,
-        clash = () => used.some((u) => Math.abs(u[0] - a) < u[2] + q && Math.abs(u[1] - b) < px * 1.25);
-      for (let n = 0; n < 5 && clash(); n++) b += Math.sign(up) * px * 1.3;
-      if (clash()) return;
-      used.push([a, b, q]);
-      bg.lineWidth = 4.5 * dpr;
-      bg.strokeStyle = INK;
-      bg.strokeText(t, a, b);
-      bg.fillStyle = "#fff";
-      bg.fillText(t, a, b);
-    };
-    PLACES.forEach(([x, z, name]) => label(name, x, z, 12));
-    k / dpr < 3
-      ? label("My projects", 60, -7, -15)
-      : shops.forEach((p, i) => label(p.name, p.x, -7, k / dpr > 6 ? -13 : [-13, -30][i % 2]));
-    dot(bg, ...onBig(seen.job.to.x, seen.job.to.z), 9 * dpr, "#ffc928", 3 * dpr);
-    if (way) flag(bg, ...onBig(...way), 10 * dpr);
+    bg.font = `900 ${px}px "Zen Maru", sans-serif`;
+    heads.forEach(([a, b], i) => {
+      const on = next.key === i;
+      dot(bg, a, b, on ? r * 1.2 : r, on ? "#ffc928" : "#c93421", 2.2 * dpr);
+      bg.fillStyle = on ? INK : "#fff";
+      bg.fillText(i + 1, a, b + 0.5 * dpr);
+      block(a, b, r * 1.2, r * 1.2, spots[i]);
+    });
+    if (typeof next.key !== "number") dot(bg, ...onBig(next.x, next.z), 9 * dpr, "#ffc928", 3 * dpr);
     const [ax, az] = onBig(...spot());
-    arrow(bg, ax, az, (tall() ? 0 : Math.PI / 2) - me.face, 10 * dpr);
+    block(ax, az, 11 * dpr, 11 * dpr);
+    if (way) {
+      const [a, b] = onBig(...way);
+      block(a, b - 12 * dpr, 9 * dpr, 13 * dpr);
+    }
+    // names look for a free place around their spot, and wait for a closer look if there is none
+    const label = (t, x, z, gap, to) => {
+      const [a, b] = onBig(x, z),
+        w = bg.measureText(t).width / 2 + 3 * dpr,
+        h = px * 0.62,
+        free = (a, b) =>
+          a > w &&
+          a < big.width - w &&
+          b > h &&
+          b < big.height - h &&
+          !marks.some((m) => Math.abs(m.a - a) < m.w + w && Math.abs(m.b - b) < m.h + h);
+      for (const q of [gap, gap + 10 * dpr, gap + 22 * dpr])
+        for (const [i, j] of AROUND) {
+          const m = a + i * (q + w),
+            n = b + j * (q + h);
+          if (!free(m, n)) continue;
+          block(m, n, w, h, to);
+          bg.lineWidth = 4.5 * dpr;
+          bg.strokeStyle = INK;
+          bg.strokeText(t, m, n);
+          bg.fillStyle = "#fff";
+          bg.fillText(t, m, n);
+          return;
+        }
+    };
+    spots.slice(6).forEach((p) => {
+      const [a, b] = onBig(p.x, p.z);
+      dot(bg, a, b, 3 * dpr, "#fff", 2.5 * dpr);
+      label(p.name, p.x, p.z, 5 * dpr, p);
+    });
+    if (at > 2)
+      heads.forEach(([a, b], i) => {
+        const [x, z] = tall()
+          ? [cx - (b - big.height / 2) / k, cz + (a - big.width / 2) / k]
+          : [cx + (a - big.width / 2) / k, cz + (b - big.height / 2) / k];
+        label(shops[i].name, x, z, r * 1.2, spots[i]);
+      });
+    if (way) flag(bg, ...onBig(...way), 9 * dpr);
+    arrow(bg, ax, az, (tall() ? 0 : Math.PI / 2) - me.face, 9 * dpr);
   }
+  const AROUND = [
+      [0, 1],
+      [0, -1],
+      [1, 0],
+      [-1, 0],
+    ],
+    marks = [], // what is already written on the map: centre, half size, and where a tap on it leads
+    spots = [...shops.map((p) => ({ name: p.name, x: p.x, z: -4, go: [p.x, 0.5] })), ...PLACES.map((p) => ({ ...p }))];
+  let walls = []; // the buttons that lie over the map
   const fit = () => {
-    const d = Math.min(devicePixelRatio, 2);
-    big.width = big.clientWidth * d;
-    big.height = big.clientHeight * d;
+    const d = Math.min(devicePixelRatio, 2),
+      o = big.getBoundingClientRect();
+    big.width = o.width * d;
+    big.height = o.height * d;
+    walls = [...dlg.querySelectorAll(".atlas-zoom, .atlas-close, .atlas-key")].map((e) => {
+      const r = e.getBoundingClientRect();
+      return {
+        a: (r.left + r.width / 2 - o.left) * d,
+        b: (r.top + r.height / 2 - o.top) * d,
+        w: (r.width / 2 + 4) * d,
+        h: (r.height / 2 + 4) * d,
+      };
+    });
   };
+  /* the same places as a list of buttons, for anyone who would rather not aim at a map */
+  const shut = document.getElementById("atlasClose"),
+    picks = spots.map((p, i) => {
+      const li = document.createElement("li"),
+        b = document.createElement("button"),
+        n = document.createElement("b"),
+        t = document.createElement("span");
+      b.type = "button";
+      n.textContent = i < 6 ? i + 1 : "";
+      n.setAttribute("aria-hidden", true);
+      t.textContent = p.name;
+      b.append(n, t);
+      b.addEventListener("click", () => {
+        choose(way && way.of === p ? null : p);
+        if (zoom > 1) [cx, cz] = [p.x, p.z];
+      });
+      li.append(b);
+      document.getElementById(i < 6 ? "atlasShops" : "atlasPlaces").append(li);
+      return b;
+    });
+  const tell = () => {
+    const key = seen.job?.to.key;
+    if (key !== named) {
+      named = key;
+      picks.forEach((b, i) => {
+        const on = (i < 6 ? i : spots[i].key) === key;
+        b.classList.toggle("next", on);
+        b.querySelector("em")?.remove();
+        if (on) b.append(Object.assign(document.createElement("em"), { textContent: "Next" }));
+      });
+    }
+    picks.forEach((b, i) => b.setAttribute("aria-pressed", !!way && way.of === spots[i]));
+    shut.firstElementChild.textContent = way ? "Go" : "Close";
+    shut.classList.toggle("go", !!way);
+  };
+  /* a named spot, a bare point on the ground, or nothing */
+  function choose(p) {
+    way = p && (p.go ? Object.assign([...p.go], { of: p }) : p);
+    pathT = 0;
+    tell();
+  }
   const grow = (k, x = big.clientWidth / 2, y = big.clientHeight / 2) => {
     const d = big.width / big.clientWidth,
       s = scale(),
@@ -303,30 +471,44 @@ export function createMap({ surface, shore, solid, SEA, shops, me, clamp }) {
         [a, b] = turnBack((e.clientX - r.left) * d - big.width / 2, (e.clientY - r.top) * d - big.height / 2),
         x = cx + a / scale(),
         z = cz + b / scale();
-      way =
-        way && Math.hypot(way[0] - x, way[1] - z) < 14 / zoom ? null : [clamp(x, X0, X0 + WW), clamp(z, Z0, Z0 + DD)];
-      pathT = 0;
+      const u = (e.clientX - r.left) * d,
+        v = (e.clientY - r.top) * d,
+        hit = marks.find((m) => m.to && Math.abs(m.a - u) < m.w + 5 * d && Math.abs(m.b - v) < m.h + 5 * d)?.to;
+      if (hit) choose(way?.of === hit ? null : hit);
+      else
+        choose(
+          way && Math.hypot(way[0] - x, way[1] - z) < 14 / zoom ? null : [clamp(x, X0, X0 + WW), clamp(z, Z0, Z0 + DD)],
+        );
     }
   });
   big.addEventListener("pointercancel", (e) => fingers.delete(e.pointerId));
   document.getElementById("zoomIn").addEventListener("click", () => grow(1.5));
   document.getElementById("zoomOut").addEventListener("click", () => grow(1 / 1.5));
-  const show = (on) => {
+  const show = (on, from) => {
     if (on === open) return;
     open = on;
     dlg.hidden = !on;
     fingers.clear();
     if (on) {
+      // back to whatever had the keyboard, unless a button says it was the one
+      opener = from || (document.activeElement === document.body ? null : document.activeElement);
+      tell();
       fit();
       zoom = 1;
       cx = X0 + WW / 2;
       cz = Z0 + DD / 2;
-      document.getElementById("atlasClose").focus({ preventScroll: true });
-    } else document.getElementById("playClose").focus({ preventScroll: true });
+      const at = (way && picks.findIndex((b) => b.getAttribute("aria-pressed") === "true")) || 0,
+        first = way && at >= 0 ? picks[at] : picks.find((b) => b.classList.contains("next")) || picks[0];
+      first.focus({ preventScroll: true });
+      first.scrollIntoView({ block: "nearest" });
+    } else (opener?.offsetParent ? opener : document.getElementById("playClose")).focus({ preventScroll: true });
   };
-  addEventListener("resize", () => open && fit());
-  mini.parentElement.addEventListener("click", () => show(true));
-  document.getElementById("atlasClose").addEventListener("click", () => show(false));
+  addEventListener("resize", () => {
+    miniFit = false;
+    if (open) fit();
+  });
+  mini.parentElement.addEventListener("click", (e) => show(true, e.currentTarget));
+  shut.addEventListener("click", () => show(false));
   return {
     get open() {
       return open;
@@ -336,26 +518,32 @@ export function createMap({ surface, shore, solid, SEA, shops, me, clamp }) {
       return way;
     },
     reset() {
-      way = path = null;
+      way = path = named = null;
+      miniFit = false;
       show(false);
+      point.hidden = true;
+      pointed = false;
+      hints.reset();
     },
     update(dt, state) {
       seen = state;
       const [x, z] = spot();
       if (way && Math.hypot(way[0] - x, way[1] - z) < 7) {
-        way = null;
-        pathT = 0;
+        choose(null);
         state.arrived();
       }
       if ((pathT -= dt) < 0) {
         pathT = 0.4;
-        const to = way || (state.job.on ? [state.job.to.x, state.job.to.z] : null);
-        path = to && Math.hypot(to[0] - x, to[1] - z) > 14 ? route([x, z], to) : null;
+        const to = way || [state.job.to.x, state.job.to.z];
+        path = Math.hypot(to[0] - x, to[1] - z) > 14 ? route([x, z], to) : null;
       }
       if ((miniT -= dt) < 0) {
         miniT = 0.04;
         open ? atlas() : corner();
       }
+      pointer(open);
+      state.open = open;
+      hints.update(dt, state);
     },
   };
 }
