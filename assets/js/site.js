@@ -252,7 +252,7 @@ try {
       host: new URL(p.querySelector("a").href).hostname,
       text: p.querySelector("p").textContent,
     })),
-    onSound: (name) => sound?.hit(name),
+    onSound: (...what) => sound?.hit(...what),
     onEnv: (e) => sound?.env(e),
     onSay: say,
     onJob: showJob,
@@ -385,6 +385,7 @@ if (town) {
     lenis?.start();
     town.play(false);
     town.run(true);
+    if (sound?.on) toggleSound(); // the game's sound ends with the game
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     from.focus({ preventScroll: true });
   };

@@ -382,7 +382,7 @@ export function createRides(kit) {
         if (v === ride) {
           if (v.air > 0.55) say("air", v.air);
           if (v.vy < -6) {
-            sound("land");
+            sound("land", v, -v.vy);
             shake = Math.min(0.3, -v.vy * 0.02);
             spray(6, !!s.water, v.x, g + 0.1, v.z);
           }
@@ -539,7 +539,7 @@ export function createRides(kit) {
       const go = c.stun > 0 ? 0 : clamp((gap - 1.4) * 1.25, 0, bend > 0.15 ? 6.5 : c.max);
       c.v = go > c.v ? Math.min(go, c.v + 5 * dt) : Math.max(go, c.v - 11 * dt); // brakes are only so good: step out late and it hits
       if (gap < 9 && me2 && c.honk < 0) {
-        sound("horn");
+        sound("horn", c);
         c.honk = 2.2;
       }
       c.wait = c.v < 0.3 && c.stun < 0 ? c.wait + dt : 0;
@@ -750,7 +750,7 @@ export function createRides(kit) {
           const v = knock(o, dx, dz, m, mx, mz, !!ride);
           o.x += (dx / (m || 1)) * over;
           o.z += (dz / (m || 1)) * over;
-          if (v > 2) sound("bonk");
+          if (v > 2) sound("bonk", o);
           if (ride) {
             ride.vx *= 0.985;
             ride.vz *= 0.985;
@@ -889,7 +889,7 @@ export function createRides(kit) {
           z: 0,
         };
         if (f.solid) f.solid[4] = -99;
-        sound("bonk");
+        sound("bonk", f);
         say("sorry");
         if (ride) {
           ride.vx *= 0.8;
@@ -1074,7 +1074,7 @@ export function createRides(kit) {
       courier.deliver(i, { x: me.x, y: me.y, z: me.z });
       if (++job.count === shops.length) job.stage = "home";
       aim();
-      sound("fish");
+      sound("deliver");
       onDeliver(job.count);
       return;
     }
@@ -1184,6 +1184,7 @@ export function createRides(kit) {
           if (mine) {
             Object.assign(me, { x: v.x, z: v.z, y: v.y, vx: v.vx, vz: v.vz, ground: !v.air });
             if (bump > 4.5) crash(bump, v);
+            else if (bump > 1.5) sound("bump", v, bump);
           }
           if (!v.spec.water && surface(v.x, v.z) < SEA - 0.5) {
             spray(18, true, v.x, SEA, v.z);
