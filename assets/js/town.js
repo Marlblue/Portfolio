@@ -3656,8 +3656,10 @@ export async function createTown({
       cat.scale.setScalar(0.92);
       const buzz = reduce ? 0 : Math.sin(t * 42) * 0.004 * Math.min(1, Math.abs(v.f || 0) / 6);
       body.position.set(0.12, -0.12 + buzz, 0);
-      body.rotation.set(0, 0, 0.72);
-      head.rotation.set(0, -v.st * 0.45, -0.66);
+      // into the bend, and down over the bars on a boost
+      const tuck = (v.tuck = lerp(v.tuck || 0, v.boost > 0 ? 1 : 0, 1 - Math.exp(-dt * 9)));
+      body.rotation.set(clamp(v.st * 0.16 + v.slide * 0.14, -0.3, 0.3), 0, 0.72 - tuck * 0.3);
+      head.rotation.set(0, -v.st * 0.45 + v.slide * 0.3, -0.66 + tuck * 0.3);
       legs.forEach((l, n) => {
         const s = n % 2 ? -1 : 1;
         if (n < 2) {
@@ -3670,6 +3672,7 @@ export async function createTown({
       });
       tail.forEach((s, n) => {
         s.rotation.z = (n ? 0.12 : 1.1) + Math.sin(t * 6 - n * 0.8) * 0.09;
+        s.rotation.x = -v.slide * 0.16 - v.st * 0.06; // the tail swings wide
       });
     }
     if (me.down) {
@@ -3884,7 +3887,7 @@ export async function createTown({
       if (me.ride) {
         me.lookT -= dt;
         if (me.lookT < 0 && !dragging) me.look *= Math.exp(-dt * 3);
-        const w = me.ride.h + me.look - me.yaw;
+        const w = me.ride.h + me.ride.view + me.look - me.yaw; // in a drift, look where it is going
         me.yaw += Math.atan2(Math.sin(w), Math.cos(w)) * ease(dragging ? 14 : 5);
         me.yawT = me.yaw;
       }
