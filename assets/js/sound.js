@@ -649,6 +649,8 @@ export function createSound(ctx = new (window.AudioContext || window.webkitAudio
   let lastMeow = "",
     lastMrrp = 0,
     lastFish = 0,
+    lastHorn = 0,
+    honk = 1,
     fishes = 0;
   function speak(kind, to, k) {
     const [len, pitch, vowel, v] = MEOWS[kind],
@@ -816,10 +818,13 @@ export function createSound(ctx = new (window.AudioContext || window.webkitAudio
     horn: (at) => {
       const to = first("horn") && place(at, 18);
       if (!to) return;
-      const k = pick([1, 0.89, 1.12]);
+      const now = ctx.currentTime,
+        k = pick([1, 0.89, 1.12]);
+      honk = now - lastHorn < 5 ? Math.max(0.3, honk * 0.6) : 1; // whoever stands in the road is asked more and more politely
+      lastHorn = now;
       for (const t of [0, 0.19])
         for (const f of [392, 494])
-          note("horn", f * k, ctx.currentTime + t, 0.15, 0.024, to, { a: 0.015, r: 0.05, cut: 1800 });
+          note("horn", f * k, now + t, 0.15, 0.03 * honk, to, { a: 0.015, r: 0.05, cut: 1800 });
     },
     boom: (at) => {
       const to = place(at, 90) || fx,
