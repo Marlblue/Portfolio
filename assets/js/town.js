@@ -2873,7 +2873,9 @@ export async function createTown({
   const bubble = document.getElementById("meow");
   const hop = () => {
     if (me.ride || me.down || hold) return;
-    if (me.ground) {
+    if (playing)
+      me.ask = 0.13; // remembered for a moment, so a press just before landing still counts
+    else if (me.ground) {
       me.vy = me.swim ? 13 : 8.6;
       me.ground = false;
       onSound("jump");
@@ -2956,18 +2958,41 @@ export async function createTown({
   });
   const jump = document.getElementById("jump"),
     rideBtn = document.getElementById("ride");
-  let brake = false;
+  let brake = false,
+    thumbJump = false; // held: the jump goes all the way up
   jump.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     brake = !!me.ride;
+    thumbJump = true;
     hop();
   });
-  ["pointerup", "pointercancel", "pointerleave"].forEach((n) => jump.addEventListener(n, () => (brake = false)));
+  ["pointerup", "pointercancel", "pointerleave"].forEach((n) =>
+    jump.addEventListener(n, () => (brake = thumbJump = false)),
+  );
   /* going in and out: a blink of dark, then the other side of the door */
   const fade = document.getElementById("fade"),
     rooms = [];
   let doorway = null,
     passing = false;
+  // what the paws, the body and the camera are in the middle of; cleared whenever the cat is put somewhere
+  const FEEL = {
+    ask: 0,
+    cut: false,
+    coy: 0,
+    swing: 0,
+    hand: 9,
+    back: 0,
+    lead: 0,
+    side: 0,
+    idle: 0,
+    sit: 0,
+    tilt: 0,
+    skid: 0,
+    sq: 0,
+    sqv: 0,
+    ix: 0,
+    iz: 0,
+  };
   const kitty = (o) =>
     Object.assign(
       me,
@@ -2985,6 +3010,7 @@ export async function createTown({
         swim: false,
         okx: o.x,
         okz: o.z,
+        ...FEEL,
       },
       o,
     );
@@ -3115,6 +3141,7 @@ export async function createTown({
       return;
     }
     if (e.code === "KeyE" && !e.repeat) use();
+    if (e.code === "Space" && !e.repeat) hop();
     keys[e.code] = true;
     if (e.code.startsWith("Arrow") || (e.code === "Space" && document.activeElement?.tagName !== "BUTTON"))
       e.preventDefault();
@@ -3181,6 +3208,14 @@ export async function createTown({
     if (!reduce) spray(8, false, me.x, me.y + 0.5, me.z);
   }
   const train = [0, TRACK_Z, 24.4, 2.6, 3.7]; // moves, so it is checked separately
+  const by = [],
+    close = []; // what the cat could touch this frame
+  function gather() {
+    by.length = close.length = 0;
+    for (const b of solid) if (Math.abs(me.x - b[0]) < b[2] / 2 + 2 && Math.abs(me.z - b[1]) < b[3] / 2 + 2) by.push(b);
+    if (rides)
+      for (const m of rides.movers) if (Math.abs(m.box[0] - me.x) < 5 && Math.abs(m.box[1] - me.z) < 5) close.push(m);
+  }
   function settle() {
     const push = ([x, z, w, d, h], sideways) => {
       const dx = me.x - x,
@@ -3188,7 +3223,22 @@ export async function createTown({
         ox = w / 2 + RAD - Math.abs(dx),
         oz = d / 2 + RAD - Math.abs(dz);
       if (ox <= 0 || oz <= 0 || me.y >= h - 0.32) return;
-      if (ox < oz && !sideways) {
+      if (ox < RAD && oz < RAD && !sideways) {
+        // past the end of both sides: the corner is round, and the cat slips by instead of catching on it
+        const u = RAD - ox,
+          v = RAD - oz,
+          far = Math.hypot(u, v);
+        if (far >= RAD) return;
+        const nx = (u / far) * Math.sign(dx),
+          nz = (v / far) * Math.sign(dz),
+          into = me.vx * nx + me.vz * nz;
+        me.x += nx * (RAD - far);
+        me.z += nz * (RAD - far);
+        if (into < 0) {
+          me.vx -= nx * into * (me.down ? 1.4 : 1);
+          me.vz -= nz * into * (me.down ? 1.4 : 1);
+        }
+      } else if (ox < oz && !sideways) {
         const s = Math.sign(dx) || 1;
         me.x += s * ox;
         if (me.vx * s < 0) me.vx = me.down ? me.vx * -0.4 : 0;
@@ -3198,15 +3248,12 @@ export async function createTown({
         if (me.vz * s < 0) me.vz = me.down ? me.vz * -0.4 : 0;
       }
     };
-    const close = rides
-      ? rides.movers.filter(({ box: [x, z] }) => Math.abs(x - me.x) < 5 && Math.abs(z - me.z) < 5)
-      : [];
     for (let n = 0; n < 3; n++) {
       for (const m of close) push(m.box);
-      for (const b of solid) push(b);
+      for (const b of by) push(b);
     } // walls have the last word
     // squeezed into a wall by a gap narrower than the cat: back to where it last fitted
-    if (solid.some(([x, z, w, d, h]) => me.y < h - 0.32 && Math.abs(me.x - x) < w / 2 && Math.abs(me.z - z) < d / 2)) {
+    if (by.some(([x, z, w, d, h]) => me.y < h - 0.32 && Math.abs(me.x - x) < w / 2 && Math.abs(me.z - z) < d / 2)) {
       if (Math.hypot(me.x - me.okx, me.z - me.okz) < 2) {
         me.x = me.okx;
         me.z = me.okz;
@@ -3238,7 +3285,7 @@ export async function createTown({
     const ground = surface(me.x, me.z);
     me.swim = ground < SEA - 0.5;
     me.floor = Math.max(ground, SEA - 0.5);
-    for (const [x, z, w, d, h] of solid)
+    for (const [x, z, w, d, h] of by)
       if (h > me.floor && me.y >= h - 0.33 && Math.abs(me.x - x) < w / 2 + RAD && Math.abs(me.z - z) < d / 2 + RAD) {
         me.floor = h;
         me.swim = false;
@@ -3275,6 +3322,22 @@ export async function createTown({
           ([a, b, w, d, h]) => y < h + 0.6 && Math.abs(x - a) < w / 2 + 0.45 && Math.abs(z - b) < d / 2 + 0.45,
         ) ||
         crownNear.some(([a, b, c, r]) => (x - a) ** 2 + (y - b) ** 2 + (z - c) ** 2 < r * r);
+  // how far back from the cat the camera can go along a line before something is in the way
+  function room(x, y, z, yaw, ch, sh, full) {
+    const c = Math.cos(yaw) * ch,
+      n = Math.sin(yaw) * ch;
+    let d = 0.3;
+    while (d < full && !blocked(x - c * d, y + sh * d, z + n * d)) d += 0.2;
+    if (d >= full) return full;
+    let lo = d - 0.2,
+      hi = d;
+    for (let k = 0; k < 5; k++) {
+      const mid = (lo + hi) / 2;
+      if (blocked(x - c * mid, y + sh * mid, z + n * mid)) hi = mid;
+      else lo = mid;
+    }
+    return lo;
+  }
 
   const site = document.getElementById("site");
   let score = 0,
@@ -3308,6 +3371,7 @@ export async function createTown({
     show: null,
     on: null,
     inside: null,
+    ...FEEL,
   };
   const home = document.getElementById("home");
   home.addEventListener("click", () => {
@@ -3366,6 +3430,7 @@ export async function createTown({
       me.ground = true;
       me.swim = false;
       me.face = me.aim = -0.55;
+      relax();
       snap = true;
     }
   }
@@ -3435,8 +3500,137 @@ export async function createTown({
     out.copy(A).lerp(B, f);
   };
 
+  const LEG = legs.map((l) => l.position.clone()),
+    TROT = [0, 0.5, 0.5, 0],
+    BOUND = [0, 0.13, 0.52, 0.64];
+  /* the cat on its own paws, in play. Each paw is set down ahead, stays where it is on the ground while the body passes
+     over it, then lifts and swings forward again. */
+  function carry(speed, gallop, reach, down, turn, air, sat, t, dt) {
+    const ease = (rate) => 1 - Math.exp(-dt * rate),
+      wade = me.swim && me.ground,
+      run = Math.min(1, speed / 2),
+      going = run * (1 - gallop),
+      pace = me.step / (Math.PI * 2);
+    // left alone: sit and look about, now and then get up for a stretch. At the fireworks, sit at once.
+    const still =
+      !sat && !me.down && !air && !wade && speed < 0.4 && Math.hypot(me.ix, me.iz) < 0.1 && me.floor >= me.y;
+    me.idle = still ? me.idle + dt : 0;
+    const round = me.idle % 21,
+      bow = still && !reduce ? smooth(13, 13.5, round) * (1 - smooth(14.6, 15.2, round)) : 0,
+      rests = still && me.idle > (hold ? 0.5 : 3.5) && (reduce || round < 12.7 || round > 15.6);
+    me.sit = lerp(me.sit, rests ? 1 : 0, ease(still ? 6 : 18));
+    if (me.sit < 0.002) me.sit = 0;
+    const sit = me.sit;
+    // squash and stretch: a stiff spring, in short steps so it cannot run away
+    for (let left = dt; left > 1e-5;) {
+      const h = Math.min(left, 0.008);
+      left -= h;
+      me.sqv += (-420 * me.sq - 17 * me.sqv) * h;
+      me.sq += me.sqv * h;
+    }
+    // nose up or down with the slope, unless standing on something flat
+    let hill = 0;
+    if (!air && !wade && !sat && !me.inside && surface(me.x, me.z) > me.floor - 0.02) {
+      const c = Math.cos(me.face) * 0.42,
+        n = Math.sin(me.face) * 0.42;
+      hill = clamp(Math.atan2(surface(me.x + c, me.z - n) - surface(me.x - c, me.z + n), 0.84), -0.5, 0.5);
+    }
+    me.tilt = lerp(me.tilt, hill, ease(12));
+    cat.rotation.set(me.side, me.face, me.tilt, "YXZ");
+    const k = me.sq + bow * 0.03,
+      long = 1 + k * 0.5 + Math.sin(me.step + 0.6) * 0.05 * gallop;
+    cat.scale.set(1.12 * long, 1.12 * (1 - k), 1.12 * (1 + k * 0.5));
+
+    const breath = still ? Math.sin(t * 2.4) * 0.008 : 0;
+    body.position.set(
+      sit * 0.2 - bow * 0.06,
+      breath +
+        Math.abs(Math.sin(me.step + 0.5)) * 0.045 * going +
+        Math.max(0, Math.sin(me.step + 0.4)) * 0.12 * gallop -
+        sit * 0.13 +
+        bow * 0.02,
+      0,
+    );
+    const pitch = air
+      ? clamp(me.vy * 0.05, -0.3, 0.35)
+      : Math.sin(me.step + 1.2) * 0.13 * gallop + sit * 0.52 - bow * 0.4;
+    body.rotation.z = lerp(body.rotation.z, pitch, ease(16));
+    body.rotation.x = 0;
+
+    legs.forEach((l, n) => {
+      const at = LEG[n];
+      let a = 0,
+        lift = 0;
+      if (air) a = lerp(n < 2 ? 0.9 : -0.9, n < 2 ? -0.5 : 0.5, smooth(2, -7, me.vy));
+      else if (wade) a = Math.sin(me.step + (n % 3 ? Math.PI : 0)) * 0.75 * run;
+      else {
+        let f = pace + lerp(TROT[n], BOUND[n], gallop);
+        f -= Math.floor(f);
+        if (f < down) {
+          a = Math.asin((1 - (2 * f) / down) * Math.sin(reach));
+          lift = -0.44 * (1 - Math.cos(a)); // reaches down at both ends of the stride, so the paw stays put
+        } else {
+          const w = (f - down) / (1 - down);
+          a = -reach * Math.cos(w * Math.PI);
+          lift = Math.sin(w * Math.PI) * 0.13 - 0.44 * (1 - Math.cos(reach)) * (1 - Math.sin(w * Math.PI));
+        }
+        a *= run;
+        lift *= run;
+      }
+      l.position.set(at.x, at.y + lift, at.z);
+      l.scale.y = 1;
+      if (sit || bow) {
+        // sitting: front paws straight under the chest, back ones folded forward. Bowing: front paws far out.
+        if (n < 2) {
+          l.position.x = lerp(l.position.x, 0.33, sit) + bow * 0.05;
+          l.position.y += sit * 0.02 - bow * 0.16;
+          a += bow * 0.95;
+          l.scale.y = 1 + sit * 0.04;
+        } else {
+          l.position.x = lerp(l.position.x, -0.24, sit);
+          l.position.y = lerp(l.position.y, 0.13, sit);
+          l.position.z = at.z * (1 + sit * 0.35);
+          a += sit * 1.45;
+        }
+      }
+      l.rotation.z = a;
+    });
+
+    // the head stays level while the body rocks, and turns first
+    const about =
+      sit * (reduce ? 0 : clamp(Math.sin(t * 0.8) * 2.4, -1, 1) * clamp(Math.sin(t * 0.31) * 3, -1, 1) * 0.75);
+    head.rotation.z = lerp(
+      head.rotation.z,
+      Math.sin(t * 1.1) * 0.05 * (1 - gallop) -
+        body.rotation.z * (air ? 0.4 : 0.85) +
+        bow * 0.12 +
+        (hold ? sit * 0.3 : 0),
+      ease(14),
+    );
+    head.rotation.y = lerp(head.rotation.y, clamp(turn * 0.9 - me.side * 0.9, -0.7, 0.7) + about, ease(about ? 5 : 10));
+    // the tail comes along late: out behind in a run, up in a fall, wide in a bend, round the paws at rest
+    me.whip = lerp(me.whip || 0, clamp(me.side * 1.1 - turn * 0.25, -0.4, 0.4), ease(5));
+    me.fall = lerp(me.fall || 0, air ? clamp(me.vy * 0.05, -0.45, 0.4) : 0, ease(8));
+    tail.forEach((s, n) => {
+      s.rotation.z =
+        (n ? 0.16 - gallop * 0.08 : 0.95 + gallop * 0.3 + sit * 0.35) +
+        me.fall * (n ? 0.35 : 0.8) +
+        Math.sin(t * 2.1 - n * 0.6) * 0.13 * (1 - gallop) +
+        Math.sin(me.step - n * 0.7) * 0.12 * gallop;
+      s.rotation.x =
+        Math.sin(t * 1.5 - n * 0.5) * 0.07 * (1 + bow * 3) + me.whip * (n ? 0.45 : 0.7) + sit * (n ? 0.22 : 0.1);
+    });
+  }
+  // back to how the page has always drawn it
+  function relax() {
+    legs.forEach((l, n) => {
+      l.position.copy(LEG[n]);
+      l.scale.y = 1;
+    });
+    body.position.set(0, 0, 0);
+    Object.assign(me, FEEL);
+  }
   /* on a saddle, or tumbling: both take over the pose set above */
-  const LEG = legs.map((l) => l.position.clone());
   let posed = false;
   const stars = new THREE.Group();
   for (let i = 0; i < 3; i++) {
@@ -3558,10 +3752,14 @@ export async function createTown({
       }
       if (passing) ax = az = 0;
       city.turn(t);
-      if (keys.Space) hop();
       if (!me.ride) {
         // yaw 0 looks down the street, along +x. Steering sideways swings the camera round with you.
-        if (!dragging && !me.down) me.yawT -= ax * 1.75 * dt;
+        // A hand on the camera always wins: the swing waits until it lets go, then comes back gently.
+        me.hand = dragging ? 0 : me.hand + dt;
+        me.swing = lerp(me.swing, dragging || me.down ? 0 : ax * smooth(0.15, 1, me.hand), ease(dragging ? 30 : 9));
+        me.yawT -= me.swing * 1.75 * dt;
+        if (me.hand > 2.5 && me.hand < 9 && !hold && Math.hypot(me.vx, me.vz) > 3)
+          me.pitch = lerp(me.pitch, 0.3, ease(0.7));
         me.yaw += (me.yawT - me.yaw) * ease(20);
         const c = Math.cos(me.yaw),
           n = Math.sin(me.yaw),
@@ -3570,35 +3768,88 @@ export async function createTown({
             keys.ShiftRight ||
             (ptr.down && ptr.touch && Math.hypot(ptr.cx - ptr.ox, ptr.cy - ptr.oy) > RUN),
           pace = me.swim ? 6 : fast ? 13 : 8.4;
-        if (me.down) {
-          if (me.ground || me.swim) {
-            const k = Math.exp(-dt * (me.swim ? 2 : 4));
-            me.vx *= k;
-            me.vz *= k;
-            me.down -= dt;
-            if (me.down <= 0) {
-              me.down = 0;
-              me.safe = 1.3;
-            }
-          }
-        } else {
-          const q = ease(me.ground ? (m > 0.1 ? 7.5 : 10) : 2.6);
-          me.vx = lerp(me.vx, (c * az + n * ax) * pace, q);
-          me.vz = lerp(me.vz, (-n * az + c * ax) * pace, q);
+        me.ask -= dt;
+        me.ix = me.down ? 0 : (c * az + n * ax) * pace;
+        me.iz = me.down ? 0 : (-n * az + c * ax) * pace;
+        if (me.ask > 0 && !me.down && !hold && !passing && (me.ground || (me.coy > 0 && me.vy <= 0))) {
+          me.cut = !(me.swim && me.ground); // out of the water always takes the full leap
+          me.vy = me.cut ? 8.6 : 13;
+          me.ground = false;
+          me.ask = me.coy = 0;
+          me.sqv = -4;
+          onSound("jump");
+          if (!me.swim) spray(2, false, me.x, me.y + 0.1, me.z);
         }
-        const x0 = me.x,
-          z0 = me.z;
-        me.x += (me.vx + (me.on?.vx || 0)) * dt;
-        me.z += (me.vz + (me.on?.vz || 0)) * dt;
-        if (surface(me.x, me.z) > me.y + 0.95) {
-          if (surface(me.x, z0) <= me.y + 0.95) me.z = z0;
-          else if (surface(x0, me.z) <= me.y + 0.95) me.x = x0;
-          else {
-            me.x = x0;
-            me.z = z0;
+        gather();
+        const u0 = me.vx,
+          w0 = me.vz,
+          v0 = Math.hypot(u0, w0);
+        // short steps, so a slow machine gets the same walk and nothing thin is ever jumped over
+        for (let left = dt; left > 1e-5;) {
+          const h = Math.min(left, 0.02);
+          left -= h;
+          let dx, dz;
+          if (me.down) {
+            dx = me.vx * h;
+            dz = me.vz * h;
+            if (me.ground || me.swim) {
+              const k = Math.exp(-h * (me.swim ? 2 : 4));
+              me.vx *= k;
+              me.vz *= k;
+              me.down -= h;
+              if (me.down <= 0) {
+                me.down = 0;
+                me.safe = 1.3;
+              }
+            }
+          } else {
+            // quick off the mark and quick to stop from a walk; heavier near a full run; loose in the air
+            const heavy = clamp((Math.hypot(me.vx, me.vz) - 8.4) / 4.6, 0, 1),
+              go = m > 0.1,
+              rate = !me.ground
+                ? go
+                  ? 4.5
+                  : 1.2
+                : me.swim
+                  ? go
+                    ? 5
+                    : 3
+                  : go
+                    ? lerp(13, 8, heavy)
+                    : lerp(14, 10, heavy),
+              q = 1 - Math.exp(-h * rate);
+            dx = me.ix * h + ((me.vx - me.ix) * q) / rate;
+            dz = me.iz * h + ((me.vz - me.iz) * q) / rate;
+            me.vx = lerp(me.vx, me.ix, q);
+            me.vz = lerp(me.vz, me.iz, q);
           }
-        } // the tall side of a ramp
-        settle();
+          const x0 = me.x,
+            z0 = me.z;
+          me.x += dx + (me.on?.vx || 0) * h;
+          me.z += dz + (me.on?.vz || 0) * h;
+          if (surface(me.x, me.z) > me.y + 0.95) {
+            if (surface(me.x, z0) <= me.y + 0.95) me.z = z0;
+            else if (surface(x0, me.z) <= me.y + 0.95) me.x = x0;
+            else {
+              me.x = x0;
+              me.z = z0;
+            }
+          } // the tall side of a ramp
+          settle();
+        }
+        const v1 = Math.hypot(me.vx, me.vz),
+          paws = me.ground && !me.swim && !me.down;
+        // how hard the path is bending, to lean into it
+        me.side = lerp(
+          me.side,
+          paws && v0 > 2 && v1 > 2 ? clamp(((u0 * me.vz - w0 * me.vx) / (v0 * dt)) * 0.017, -0.3, 0.3) : 0,
+          ease(8),
+        );
+        // paws scrabbling: turning back at speed, or pulling up from a run
+        if (paws && (me.vx * me.ix + me.vz * me.iz < -8 || (v1 > 9 && m < 0.1))) {
+          me.skid += dt * 26;
+          for (; me.skid > 1; me.skid--) spray(1, false, me.x + me.vx * 0.05, me.y + 0.08, me.z + me.vz * 0.05);
+        }
       }
       rides.update(dt, t, me.ride ? az : 0, me.ride ? ax : 0, !hold && (keys.Space || brake), fish);
       courier.update(dt, t, Math.hypot(me.vx, me.vz), onSound);
@@ -3669,36 +3920,38 @@ export async function createTown({
       cutT = passing ? 0.4 : Math.max(0, cutT - dt);
       const c = Math.cos(me.yaw),
         n = Math.sin(me.yaw),
-        ch = Math.cos(me.pitch),
-        sh = Math.sin(me.pitch),
         going = Math.hypot(me.vx, me.vz),
+        free = !me.ride && !me.down && !reduce, // reduced motion: the camera just follows
+        fore = me.vx * c - me.vz * n;
+      // running at the camera: it backs off, rises a little and looks at the ground in front of the cat
+      me.back = lerp(me.back, free ? clamp(-fore / 7, 0, 1) : 0, ease(2.5));
+      me.lead = lerp(me.lead, free ? clamp((me.vx * n + me.vz * c) * 0.1, -1.1, 1.1) : 0, ease(3));
+      const ch = Math.cos(me.pitch + me.back * 0.12),
+        sh = Math.sin(me.pitch + me.back * 0.12),
         full =
-          (me.inside ? 5 : narrow ? 7.4 : 6.4) + (me.ride ? 1.4 + going * 0.07 : 0) + (me.ride?.spec.r > 0.8 ? 1.6 : 0);
+          (me.inside ? 5 : narrow ? 7.4 : 6.4) +
+          (me.ride ? 1.4 + going * 0.07 : 0) +
+          (me.ride?.spec.r > 0.8 ? 1.6 : 0) +
+          (me.inside ? 0 : me.back * 1.3);
       // the camera trails a touch behind a change of speed instead of being bolted on
-      me.tx = lerp(me.tx, me.vx * 0.055, ease(4));
-      me.tz = lerp(me.tz, me.vz * 0.055, ease(4));
+      me.tx = lerp(me.tx, me.ride ? me.vx * 0.055 : free ? c * Math.max(0, fore) * 0.055 : 0, ease(4));
+      me.tz = lerp(me.tz, me.ride ? me.vz * 0.055 : free ? -n * Math.max(0, fore) * 0.055 : 0, ease(4));
       const X = me.x - me.tx,
         Z = me.z - me.tz;
       around();
-      const hit = (d) => blocked(X - c * ch * d, me.y + 1.1 + sh * d, Z + n * ch * d);
-      let d = 0.3;
-      while (d < full && !hit(d)) d += 0.2;
-      if (d < full) {
-        let lo = d - 0.2,
-          hi = d;
-        for (let k = 0; k < 5; k++) {
-          const mid = (lo + hi) / 2;
-          hit(mid) ? (hi = mid) : (lo = mid);
-        }
-        d = Math.max(0.3, lo);
-      } else d = full;
+      const eyes = me.y + 1.1;
+      const d = room(X, eyes, Z, me.yaw, ch, sh, full);
       // come in at once, go out only when it has stayed clear for a moment, or it pumps in and out past every tree
       if (d < me.want - 0.02) {
-        me.want = lerp(me.want, d, ease(16));
-        me.clear = 0.35;
-      } else if ((me.clear -= dt) < 0) me.want = lerp(me.want, d, ease(2.6));
-      me.dist = lerp(me.dist, me.want, ease(13));
-      me.lift = Math.abs(me.lift - me.y) > 12 ? me.y : lerp(me.lift, me.y, ease(me.ride ? 9 : 7));
+        me.want = lerp(me.want, d, ease(11));
+        me.clear = me.want < 2.5 ? 0.1 : 0.35;
+      } else if ((me.clear -= dt) < 0) me.want = lerp(me.want, d, ease(me.want < 2.5 ? 5 : 2.6));
+      // gently past a tree, but never slower than the cat can back into a wall
+      const near3 = lerp(me.dist, me.want, ease(13));
+      me.dist = me.dist > d + 0.42 ? Math.min(near3, Math.max(d + 0.42, me.dist - 15 * dt)) : near3;
+      // a jump stays in the picture without dragging the picture along
+      const rest = me.ride || me.ground ? me.y : clamp(me.lift, me.y - 1.2, me.y);
+      me.lift = Math.abs(me.lift - me.y) > 12 ? me.y : lerp(me.lift, rest, ease(me.ride ? 9 : 7));
       const cx = X - c * ch * me.dist,
         cz = Z + n * ch * me.dist,
         up = Math.max(
@@ -3707,11 +3960,16 @@ export async function createTown({
         );
       me.up = me.up === undefined || Math.abs(me.up - up) > 6 ? up : lerp(me.up, up, ease(16));
       const q2 = reduce ? 0 : rides.shake,
-        ahead = me.ride ? 2.6 : 1.6;
+        ahead = me.ride ? 2.6 : 1.6 - me.back * 2 * smooth(2, 5, me.dist);
       P.set(cx + Math.sin(t * 61) * q2, me.up + Math.sin(t * 73) * q2, cz + Math.cos(t * 67) * q2);
       gaze = lerp(gaze, hold ? 1 : 0, ease(2));
-      L.set(X + c * ahead, me.lift + 1.25 + gaze * (narrow ? 1.9 : 1.5), Z - n * ahead); // up, for the fireworks
-      const wide = (narrow ? 68 : 54) + (reduce ? 0 : clamp((going - 8) * 0.75, 0, 11));
+      L.set(
+        X + c * ahead + n * me.lead,
+        me.lift + 1.25 + gaze * (narrow ? 1.9 : 1.5), // up, for the fireworks
+        Z - n * ahead + c * me.lead,
+      );
+      const wide =
+        (narrow ? 68 : 54) + (reduce ? 0 : me.ride ? clamp((going - 8) * 0.75, 0, 11) : smooth(8.6, 12.5, going) * 6);
       if (Math.abs(camera.fov - wide) > 0.02) {
         camera.fov = lerp(camera.fov, wide, ease(4));
         camera.updateProjectionMatrix();
@@ -3880,7 +4138,17 @@ export async function createTown({
     if (!playing) me.floor = 0;
     const sat = playing ? me.ride : null,
       stood = me.ground;
-    if (!sat) {
+    if (!sat && playing && !me.down) {
+      // up while the key is held, cut short when it is let go, and down a little quicker than up
+      const held = !me.cut || keys.Space || thumbJump;
+      for (let left = dt; left > 1e-5;) {
+        const h = Math.min(left, 0.008),
+          g = me.vy <= 0 ? 27 : held ? 21 : 52;
+        left -= h;
+        me.y += me.vy * h - (g * h * h) / 2;
+        me.vy -= g * h;
+      }
+    } else if (!sat) {
       me.vy -= 21 * dt;
       me.y += me.vy * dt;
     }
@@ -3894,19 +4162,40 @@ export async function createTown({
     } else if (me.y <= me.floor || (me.ground && me.y - me.floor < 0.4)) {
       if (!me.ground && me.vy < -3) {
         onSound(me.swim ? "splash" : "land");
-        spray(me.swim ? 18 : 6, me.swim, me.x, me.swim ? SEA : me.floor + 0.1, me.z);
-        me.squash = clamp(-me.vy * 0.022, 0, 0.3);
+        const n = me.swim ? 18 : clamp(-me.vy | 0, 4, 10);
+        spray(n, me.swim, me.x, me.swim ? SEA : me.floor + 0.1, me.z);
+        if (playing && !me.swim && !reduce)
+          for (let i = 1; i <= n; i++) {
+            // a ring of dust, thrown out from under the paws
+            const u = bits[(bit - i + bits.length * 2) % bits.length].userData,
+              a = (i / n) * 6.28,
+              q = 2 - me.vy * 0.12;
+            u.vx = Math.cos(a) * q + me.vx * 0.3;
+            u.vz = Math.sin(a) * q + me.vz * 0.3;
+            u.size *= 0.8;
+          }
+        me.sqv = clamp(-me.vy * 0.6, 0, 8);
       }
       me.y = me.floor;
       me.vy = 0;
       me.ground = true;
     } else me.ground = false; // the second half keeps paws down on slopes and steps
+    if (me.ground) me.cut = false;
+    me.coy = me.ground && !sat ? 0.12 : me.coy - dt; // a step past the edge still counts as standing on it
     const air = !me.ground,
       wade = me.swim && me.ground;
     const speed = Math.hypot(me.vx, me.vz),
       run = Math.min(1, speed / 3);
-    me.step += dt * (4 + Math.min(speed, 12) * 1.35);
-    const beat = Math.floor(me.step / Math.PI);
+    // on foot the legs go exactly as fast as the ground passes under them: reach is how far a paw swings, down how
+    // much of the stride it spends on the ground
+    const gallop = playing ? smooth(9, 12, speed) : 0, // from a trot, legs in diagonal pairs, to a bound, front then back
+      reach = lerp(0.35, 0.78, clamp(speed / 7, 0, 1)) + gallop * 0.24,
+      down = lerp(0.6, 0.36, clamp(speed / 7, 0, 1)) - gallop * 0.11;
+    me.step +=
+      playing && !me.swim
+        ? (dt * Math.PI * 2 * speed * down) / (2 * Math.sin(reach) * 0.53)
+        : dt * (4 + Math.min(speed, 12) * 1.35);
+    const beat = Math.floor(me.step / (playing && !me.swim ? Math.PI * 2 : Math.PI));
     if (beat !== me.beat) {
       me.beat = beat;
       if (speed > 1.5 && me.ground && !sat && !me.down) {
@@ -3917,22 +4206,19 @@ export async function createTown({
     }
     // facing is an angle that takes the short way round, turning through the camera side
     if (playing) {
-      if (speed > 0.4 && !me.down) me.aim = Math.atan2(-me.vz, me.vx);
+      // look where the player points, tempered by where the cat is really going
+      const u = me.vx + me.ix,
+        w = me.vz + me.iz;
+      if (!me.down && Math.hypot(u, w) > 0.5) me.aim = Math.atan2(-w, u);
     } else if (speed > 0.4) me.aim = me.vx >= 0 ? -0.12 : -Math.PI + 0.12;
     else me.aim = me.aim < -1.5 ? -Math.PI + 0.55 : -0.55;
     const turn = playing ? Math.atan2(Math.sin(me.aim - me.face), Math.cos(me.aim - me.face)) : me.aim - me.face;
-    me.lean = lerp(
-      me.lean || 0,
-      playing && !air ? clamp(turn * 0.35, -0.3, 0.3) * Math.min(1, speed / 8) : 0,
-      1 - Math.exp(-dt * 9),
-    );
-    me.face += turn * (1 - Math.exp(-dt * (reduce ? 60 : playing ? 12 : 8)));
+    me.face += turn * (1 - Math.exp(-dt * (reduce ? 60 : playing ? 15 : 8)));
     if (sat) me.face = me.aim = sat.h;
     me.show =
       me.show == null || air || !stood || me.swim || Math.abs(me.show - me.y) > 0.5
         ? me.y
         : lerp(me.show, me.y, 1 - Math.exp(-dt * 24)); // glide over kerbs
-    me.squash = (me.squash || 0) * Math.exp(-dt * 9);
     cat.position.set(me.x, me.show + (wade ? Math.sin(t * 2.6) * 0.06 : 0), me.z);
     ripple.visible = wade;
     if (wade) {
@@ -3942,37 +4228,25 @@ export async function createTown({
       ripple.material.opacity = 0.8 * (1 - k);
     }
     cat.rotation.set(0, me.face, 0, "YXZ");
-    const gallop = playing ? smooth(9, 12, speed) : 0; // from a trot, legs in diagonal pairs, to a bound, front then back
-    legs.forEach(
-      (l, n) =>
-        (l.rotation.z = air
-          ? lerp(n < 2 ? 0.9 : -0.9, n < 2 ? -0.5 : 0.5, smooth(2, -7, me.vy))
-          : lerp(
-              Math.sin(me.step + (n % 3 ? Math.PI : 0)) * 0.75,
-              Math.sin(me.step * 0.8 + (n < 2 ? 0 : 2.5) + (n % 2) * 0.35) * 1.05,
-              gallop,
-            ) * run),
-    );
-    body.position.y =
-      Math.abs(Math.sin(me.step)) * 0.05 * run * (1 - gallop) + Math.max(0, Math.sin(me.step * 0.8)) * 0.13 * gallop;
-    const pitch = air ? clamp(me.vy * 0.05, -0.3, 0.35) : Math.sin(me.step * 0.8 + 0.8) * 0.13 * gallop;
-    body.rotation.z = playing ? lerp(body.rotation.z, pitch, 1 - Math.exp(-dt * 16)) : pitch;
-    body.rotation.x = me.lean;
-    {
-      const k = playing ? me.squash : 0,
-        w = 1 + k * 0.5 + Math.sin(me.step * 0.8) * 0.05 * gallop;
-      cat.scale.set(1.12 * w, 1.12 * (1 - k), 1.12 * (1 + k * 0.5));
+    if (playing) carry(speed, gallop, reach, down, turn, air, sat, t, dt);
+    else {
+      legs.forEach(
+        (l, n) =>
+          (l.rotation.z = air
+            ? lerp(n < 2 ? 0.9 : -0.9, n < 2 ? -0.5 : 0.5, smooth(2, -7, me.vy))
+            : Math.sin(me.step + (n % 3 ? Math.PI : 0)) * 0.75 * run),
+      );
+      body.position.y = Math.abs(Math.sin(me.step)) * 0.05 * run;
+      body.rotation.z = air ? clamp(me.vy * 0.05, -0.3, 0.35) : 0;
+      body.rotation.x = 0;
+      cat.scale.setScalar(1.12);
+      head.rotation.z = Math.sin(t * 1.1) * 0.05;
+      head.rotation.y = speed > 0.4 ? 0 : -0.5 + Math.sin(t * 0.5) * 0.18;
+      tail.forEach((s, n) => {
+        s.rotation.z = (n ? 0.16 : 0.95) + Math.sin(t * 2.1 - n * 0.6) * 0.13;
+        s.rotation.x = Math.sin(t * 1.5 - n * 0.5) * 0.07;
+      });
     }
-    head.rotation.z = Math.sin(t * 1.1) * 0.05;
-    head.rotation.y = playing
-      ? lerp(head.rotation.y, clamp(turn * 0.9, -0.7, 0.7), 1 - Math.exp(-dt * 10))
-      : speed > 0.4
-        ? 0
-        : -0.5 + Math.sin(t * 0.5) * 0.18;
-    tail.forEach((s, n) => {
-      s.rotation.z = (n ? 0.16 : 0.95) + Math.sin(t * 2.1 - n * 0.6) * 0.13;
-      s.rotation.x = Math.sin(t * 1.5 - n * 0.5) * 0.07 - me.lean * 0.5;
-    });
     if (playing) seated(sat, t, dt);
     const shut = t % 4.2 < 0.13;
     head.userData.eyes.forEach((e, n) => {
