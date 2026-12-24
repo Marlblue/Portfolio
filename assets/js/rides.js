@@ -8,56 +8,84 @@ import { createMap } from "./map.js";
 export const RIDES = {
   // light and eager: leans right over, lifts its front wheel on a boost
   scooter: {
-    ...{ r: 0.7, h: 1.2, len: 2.2, wide: 0.85, seat: [-0.36, 0.84], thrown: 15.5, mass: 1 },
-    ...{ top: 19, acc: 20, brake: 26, turn: 2.6, grip: 9, slip: 0.6, lean: 0.44, nod: 0.03, kick: 1.15, wheelie: 0.34 },
+    r: 0.7,
+    h: 1.2,
+    len: 2.2,
+    wide: 0.85,
+    seat: [-0.36, 0.84],
+    thrown: 15.5,
+    mass: 1,
+    top: 19,
+    acc: 20,
+    brake: 26,
+    turn: 2.6,
+    grip: 9,
+    slip: 0.6,
+    lean: 0.44,
+    nod: 0.03,
+    kick: 1.15,
+    wheelie: 0.34,
   },
   // heavy and tall: slow to turn, rolls like a ship, shoves everything out of its way
   truck: {
-    ...{ r: 1.02, h: 2, len: 3.5, wide: 1.7, seat: [0.3, 0.5], thrown: 99, mass: 5 },
-    ...{
-      top: 16,
-      acc: 9.5,
-      brake: 19,
-      turn: 1.75,
-      grip: 8,
-      slip: 0.4,
-      lean: -0.17,
-      nod: 0.034,
-      kick: 0.8,
-      wheelie: 0.05,
-    },
+    r: 1.02,
+    h: 2,
+    len: 3.5,
+    wide: 1.7,
+    seat: [0.3, 0.5],
+    thrown: 99,
+    mass: 5,
+    top: 16,
+    acc: 9.5,
+    brake: 19,
+    turn: 1.75,
+    grip: 8,
+    slip: 0.4,
+    lean: -0.17,
+    nod: 0.034,
+    kick: 0.8,
+    wheelie: 0.05,
   },
   // the fast one: wide at speed, so it wants to be drifted
   car: {
-    ...{ r: 1.05, h: 1.5, len: 3.7, wide: 1.75, seat: [-0.3, 0.42], thrown: 99, mass: 3 },
-    ...{
-      top: 25,
-      acc: 16,
-      brake: 28,
-      turn: 1.95,
-      grip: 6,
-      slip: 0.72,
-      lean: -0.08,
-      nod: 0.02,
-      kick: 0.6,
-      wheelie: 0.07,
-    },
+    r: 1.05,
+    h: 1.5,
+    len: 3.7,
+    wide: 1.75,
+    seat: [-0.3, 0.42],
+    thrown: 99,
+    mass: 3,
+    top: 25,
+    acc: 16,
+    brake: 28,
+    turn: 1.95,
+    grip: 6,
+    slip: 0.72,
+    lean: -0.08,
+    nod: 0.02,
+    kick: 0.6,
+    wheelie: 0.07,
   },
   // never quite stops sliding
   boat: {
-    ...{ r: 1.15, h: 0.9, len: 3.8, wide: 1.7, seat: [-0.5, 0.3], thrown: 99, mass: 3, water: true },
-    ...{
-      top: 18,
-      acc: 8.5,
-      brake: 12,
-      turn: 1.6,
-      grip: 1.6,
-      slip: 0.55,
-      lean: 0.26,
-      nod: 0.03,
-      kick: 1,
-      wheelie: 0.16,
-    },
+    r: 1.15,
+    h: 0.9,
+    len: 3.8,
+    wide: 1.7,
+    seat: [-0.5, 0.3],
+    thrown: 99,
+    mass: 3,
+    water: true,
+    top: 18,
+    acc: 8.5,
+    brake: 12,
+    turn: 1.6,
+    grip: 1.6,
+    slip: 0.55,
+    lean: 0.26,
+    nod: 0.03,
+    kick: 1,
+    wheelie: 0.16,
   },
 };
 
@@ -359,7 +387,7 @@ export function createRides(kit) {
   }
   // bring the nose round, the short way, towards a direction
   const swing = (v, x, z, rate, dt) => (v.h += clamp(away(Math.atan2(-z, x), v.h), -1, 1) * Math.min(1, rate * dt));
-  /* how far a boat may go: past the islets, short of nothing at all */
+  /* how far a boat may go: past the islets, well short of the hidden rooms */
   const WEST = -330,
     EAST = 620,
     NORTH = -290,
@@ -576,7 +604,8 @@ export function createRides(kit) {
     !cars.some((c) => Math.hypot(c.x - x, c.z - z) < 4.5);
   function rescue(v) {
     const { x, z } = v;
-    let [tx, tz] = v.home;
+    let [tx, tz] = v.home,
+      found = false;
     for (let i = 1; i <= Math.min(v.steps, TRAIL); i++) {
       const k = ((v.steps - i) % TRAIL) * 2,
         a = v.trail[k],
@@ -585,7 +614,20 @@ export function createRides(kit) {
       if (d > 3.5 && d < 60 && roomy(v, a, b)) {
         tx = a;
         tz = b;
+        found = true;
         break;
+      }
+    }
+    // none of those will do: anywhere clear and level close by, and home only as a last resort
+    for (let i = 0; i < 60 && !found; i++) {
+      const r = 4 + Math.floor(i / 12) * 3,
+        a = x + Math.cos(i * 0.5236) * r,
+        b = z + Math.sin(i * 0.5236) * r,
+        y = surface(a, b);
+      if ((v.spec.water ? y < SEA - 1.2 : Math.abs(y - v.y) < 1) && roomy(v, a, b)) {
+        tx = a;
+        tz = b;
+        found = true;
       }
     }
     const h = Math.hypot(tx - x, tz - z) > 1 ? Math.atan2(z - tz, tx - x) : v.h;
@@ -1570,6 +1612,7 @@ export function createRides(kit) {
     const v = ride;
     if (!v) return;
     ride = me.ride = null;
+    v.slide = v.charge = v.boost = 0;
     const n = Math.sin(v.h),
       c = Math.cos(v.h),
       d = v.spec.wide / 2 + 0.6;
